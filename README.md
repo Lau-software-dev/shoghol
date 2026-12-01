@@ -116,9 +116,9 @@ Controllers `fail(status, code, message)` and the error handler in `app.js` answ
 | `POST /api/gigs/:id/offers/:offerId/reject` | poster | `{ gig }` |
 | `POST /api/gigs/:id/cancel` · `/deliver` · `/close` | poster · accepted freelancer · poster | `{ gig }` |
 
-Every gig write answers with the whole job as that viewer may now see it, the same shape
-`frontend/src/lib/gigs.js` returns, so swapping each stand-in body for `api('/gigs/…')` is the
-whole Phase 2 change on the page side.
+Not wired to the frontend yet (Phase 1 keeps the jobs in `GigsProvider`). Every gig write
+answers with the whole job as that viewer may now see it, the same shape the frontend's job objects
+have, so in Phase 2 each `save(next)` becomes the matching request and stores the `gig` it returns.
 
 ### Auth
 
