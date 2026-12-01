@@ -88,11 +88,12 @@ backend/src/
   server.js                  loads .env, checks required vars, connects, listens
   app.js                     createApp(): middleware, routes, error handler (tests use this)
   config/                    db.js (Mongoose), upstash.js (optional global rate limit)
-  models/                    User, RevokedToken
-  controllers/               auth.controller.js
-  routes/                    auth.route.js, health.route.js
+  models/                    User, RevokedToken, Gig, Offer
+  controllers/               auth.controller.js, gig.controller.js
+  routes/                    auth.route.js, gig.route.js, health.route.js
   Middleware/                verifyToken, requireJson, authLimits, rateLimiter
-  utils/                     generateTokenAndSetCookie, validateUser, httpError
+  utils/                     generateTokenAndSetCookie, validateUser, validateGig, httpError
+  seed.js                    demo people + jobs for `npm run dev:memory` (password "password123")
 ```
 
 Every response is `{ success, … }`; errors are `{ success: false, code, message }` with a
@@ -107,6 +108,17 @@ Controllers `fail(status, code, message)` and the error handler in `app.js` answ
 | `GET /api/auth/me` | | `{ user }` or `{ user: null }` |
 | `GET /api/auth/check-auth` | behind `verifyToken` | `{ user }` or 401 |
 | `GET /api/health`, `/api/health/db` | | liveness, database state |
+| `GET /api/gigs` | `?status=open&category=Design` | `{ gigs }` cards with `offerCount` |
+| `POST /api/gigs` | `{ title, category, description, budget, wantedBy }` | 201 `{ gig }` |
+| `GET /api/gigs/:id` | | `{ gig }` — poster sees every offer, others only their own |
+| `POST /api/gigs/:id/offers` | `{ amount, days, message }` | 201 `{ gig }` |
+| `POST /api/gigs/:id/offers/:offerId/accept` | poster | `{ gig }` — one transaction |
+| `POST /api/gigs/:id/offers/:offerId/reject` | poster | `{ gig }` |
+| `POST /api/gigs/:id/cancel` · `/deliver` · `/close` | poster · accepted freelancer · poster | `{ gig }` |
+
+Every gig write answers with the whole job as that viewer may now see it, the same shape
+`frontend/src/lib/gigs.js` returns, so swapping each stand-in body for `api('/gigs/…')` is the
+whole Phase 2 change on the page side.
 
 ### Auth
 
@@ -128,6 +140,7 @@ Controllers `fail(status, code, message)` and the error handler in `app.js` answ
 
 A job may have exactly one accepted offer; accepting it rejects every other pending offer in
 the same operation; a job that is not Open accepts no offers; nobody offers on their own job.
-`acceptsOffers(gig)` covers the third on the frontend. On the backend, accept must run in one
-MongoDB transaction (`session.withTransaction`) — the test database is already a replica set
-so transactions work there. Phase 1 enforces the rule in the interface, Phase 2 in the API.
+`acceptsOffers(gig)` covers the third on the frontend. On the backend (`gig.controller.js`),
+accept, cancel and new offers each run in one MongoDB transaction and touch the job document,
+so two of them racing conflict and only one commits; a partial unique index on `Offer` refuses a
+second accepted offer even if a bug got past that. `gigs.test.js` races two accepts to prove it.
