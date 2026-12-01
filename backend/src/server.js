@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 import { createApp } from "./app.js";
 import { connectDB } from "./config/db.js";
+import { seedDemo } from "./seed.js";
 
 dotenv.config();
 
@@ -15,7 +16,8 @@ if (missingVars.length > 0) {
 
 const PORT = process.env.PORT || 5000;
 
-connectDB().then(() => {
+connectDB().then(async () => {
+  if (process.env.SEED_DEMO === "true") await seedDemo();
   createApp().listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
   });
