@@ -23,14 +23,14 @@ backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth (not wired
 
 ## Who builds what
 
-> The individual examination is built from this table. All paths are under `frontend/src/`.
+> The individual examination is built from this table. Paths are under `frontend/src/` unless they start with `backend/`.
 
 | Member | Surface | Spec | Route | Files |
 |---|---|---|---|---|
 | Emma Chakkour | Home | `01-home.html` | `/` | `pages/home/HomePage.jsx`, `pages/home/RuleCard.jsx` |
 | Emma Chakkour | Post a job (and edit) | `04-post.html` | `/post`, `/post?edit=:gigId` | `pages/post/PostPage.jsx`, `pages/post/validateGig.js`, `components/ConfirmDialog.jsx`, `domain/categories.js` |
-| Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/filterGigs.js`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js` |
-| Giovanny Raad | My jobs | `05-mine.html` | `/mine`, `/mine?tab=offers` | `pages/mine/MinePage.jsx`, `pages/mine/PostedCard.jsx`, `pages/mine/OfferRow.jsx`, `components/EmptyState.jsx`, `components/ErrorState.jsx` |
+| Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/filterGigs.js`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
+| Giovanny Raad | My jobs | `05-mine.html` | `/mine`, `/mine?tab=offers` | `pages/mine/MinePage.jsx`, `pages/mine/PostedCard.jsx`, `pages/mine/OfferRow.jsx`, `components/EmptyState.jsx`, `components/ErrorState.jsx`; API: `backend/src/controllers/me.controller.js`, `backend/src/routes/me.route.js` |
 | Karim Hawa | Job detail | `03-gig.html` | `/gigs/:gigId` | `pages/gig/GigPage.jsx`, `pages/gig/ViewerPanel.jsx`, `pages/gig/OfferList.jsx`, `pages/gig/OfferForm.jsx`, `pages/gig/validateOffer.js` |
 | Karim Hawa | Sign in & register | `06-auth.html` | `/signin`, `/register` | `pages/auth/SignInPage.jsx`, `pages/auth/RegisterPage.jsx`, `pages/auth/AuthCard.jsx`, `auth/*` |
 | Karim Hawa | Status track (shared component) | `components.html` | `/dev/status-track` (preview) | `components/StatusTrack.jsx`, `domain/gigStatus.js`, `domain/offers.js`, `components/Badge.jsx`, `components/Button.jsx`, `components/TextField.jsx`, `layout/*` |
@@ -130,11 +130,12 @@ backend/src/
   app.js                     createApp(): middleware, routes, error handler (tests use this)
   config/                    db.js (Mongoose), upstash.js (optional global rate limit)
   models/                    User, RevokedToken, Gig, Offer
-  controllers/               auth.controller.js, gig.controller.js
-  routes/                    auth.route.js, gig.route.js, health.route.js
+  controllers/               auth.controller.js, gig.controller.js, board.controller.js, me.controller.js
+  routes/                    auth.route.js, gig.route.js, board.route.js, me.route.js, health.route.js
   Middleware/                verifyToken, requireJson, authLimits, rateLimiter
   utils/                     generateTokenAndSetCookie, validateUser, validateGig, httpError
-  seed.js                    demo people + jobs for `npm run dev:memory` (password "password123")
+  seed.js                    inserts the demo board for `npm run dev:memory` (password "password123")
+  demoBoard.js               the Phase 1 board: 45 jobs from 13 people
 ```
 
 Every response is `{ success, … }`; errors are `{ success: false, code, message }` with a
@@ -156,10 +157,68 @@ Controllers `fail(status, code, message)` and the error handler in `app.js` answ
 | `POST /api/gigs/:id/offers/:offerId/accept` | poster | `{ gig }` — one transaction |
 | `POST /api/gigs/:id/offers/:offerId/reject` | poster | `{ gig }` |
 | `POST /api/gigs/:id/cancel` · `/deliver` · `/close` | poster · accepted freelancer · poster | `{ gig }` |
+| `GET /api/board` | `?q&cat&min&within&poster&page` | `{ gigs, total, page, pages, without }` — Find work |
+| `GET /api/me/gigs` | token | `{ gigs }` — My jobs, Posted tab |
+| `GET /api/me/offers` | token | `{ offers }` — My jobs, My offers tab |
 
 Every gig write answers with the whole job as that viewer may now see it, the same shape
 `frontend/src/lib/gigs.js` returns, so swapping each stand-in body for `api('/gigs/…')` is the
 whole Phase 2 change on the page side.
+
+### Find work and My jobs (Giovanny)
+
+`controllers/board.controller.js`, `controllers/me.controller.js`, `routes/board.route.js`,
+`routes/me.route.js`, and the demo board in `demoBoard.js`. All three are reads; changing a job
+happens on the job page's routes above.
+
+**`GET /api/board`** — the Find work board, one page at a time. No token needed; with one, each
+row also says what became of your own offer.
+
+| Query | Meaning | Ignored when |
+|---|---|---|
+| `q` | every word must appear in the title (`logo club`) | empty |
+| `cat` | one category (`Design`) | empty |
+| `min` | budget at least, in dollars | not a number above 0 |
+| `within` | wanted within this many days from today | not a number above 0 |
+| `poster` | the poster's email; an unknown email matches nothing | empty |
+| `page` | 1, 2, … — kept between 1 and the last page | not a number |
+
+Only Open, Assigned and Delivered jobs are on the board. Open jobs come first, then the soonest
+deadline. 10 a page.
+
+```json
+{ "success": true, "total": 39, "page": 1, "pages": 4, "without": null,
+  "gigs": [{ "id": "…", "title": "…", "category": "Video", "budget": 120, "wantedBy": "2026-12-05",
+             "postedAt": "2026-11-29", "poster": { "name": "Kevin Assi", "email": "kevin.assi@lau.edu" },
+             "status": "open", "offerCount": 2, "myOffer": "pending" }] }
+```
+
+`myOffer` is your offer's status on that job, or `null` (always `null` signed out). When nothing
+matches, `without` counts what dropping each active filter would bring back, e.g.
+`{ "cat": 3, "within": 5 }`, so the empty state can offer the most useful one. Status: **200**.
+
+**`GET /api/me/gigs`** — jobs you posted, newest first. Token required.
+
+```json
+{ "success": true, "gigs": [{ "id": "…", "title": "…", "category": "Design", "budget": 40,
+  "wantedBy": "…", "postedAt": "…", "status": "delivered", "offerCount": 3, "pendingCount": 0,
+  "chosen": { "name": "Lea Haddad", "amount": 40 } }] }
+```
+
+`chosen` is the accepted offer (Assigned, Delivered, Closed), otherwise `null`. Status: **200**,
+or **401** `signed_out` without a valid token.
+
+**`GET /api/me/offers`** — every job you offered on, with your offer, newest job first. Token
+required.
+
+```json
+{ "success": true, "offers": [{ "gig": { "id": "…", "title": "Fix our React routing", "category": "Web",
+  "status": "open", "wantedBy": "…", "postedAt": "…", "poster": { "name": "Kevin Assi", "email": "…" } },
+  "offer": { "id": "…", "amount": 110, "days": 3, "status": "pending" } }] }
+```
+
+Status: **200**, or **401** `signed_out`. Neither `/api/me` route takes a user id: both read the
+user from the token, so there is no way to ask for someone else's jobs or offers, and no 403 case.
 
 ### Auth
 
