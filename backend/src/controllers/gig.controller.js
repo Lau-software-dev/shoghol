@@ -128,6 +128,18 @@ export async function createGig(req, res) {
   return answer(res, gig._id, req.userId, 201);
 }
 
+export async function updateGig(req, res) {
+  const gig = await findGig(req.params.id);
+  posterOnly(gig, req.userId);
+  if (gig.status !== GIG_STATUS.OPEN) fail(409, "not_open", "Only an open job can be edited.");
+
+  const fields = cleanGig(req.body);
+  Object.assign(gig, fields);
+  await gig.save();
+
+  return answer(res, gig._id, req.userId);
+}
+
 /** POST /api/gigs/:id/offers  { amount, days, message } */
 export async function makeOffer(req, res) {
   const fields = cleanOffer(req.body);
