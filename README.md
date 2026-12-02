@@ -29,7 +29,7 @@ backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth (not wired
 |---|---|---|---|---|
 | Emma Chakkour | Home | `01-home.html` | `/` | `pages/home/HomePage.jsx`, `pages/home/RuleCard.jsx` |
 | Emma Chakkour | Post a job (and edit) | `04-post.html` | `/post`, `/post?edit=:gigId` | `pages/post/PostPage.jsx`, `pages/post/validateGig.js`, `components/ConfirmDialog.jsx`, `domain/categories.js` |
-| Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/filterGigs.js`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
+| Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/filterGigs.js`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js`, `lib/getJson.js`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
 | Giovanny Raad | My jobs | `05-mine.html` | `/mine`, `/mine?tab=offers` | `pages/mine/MinePage.jsx`, `pages/mine/PostedCard.jsx`, `pages/mine/OfferRow.jsx`, `components/EmptyState.jsx`, `components/ErrorState.jsx`; API: `backend/src/controllers/me.controller.js`, `backend/src/routes/me.route.js` |
 | Karim Hawa | Job detail | `03-gig.html` | `/gigs/:gigId` | `pages/gig/GigPage.jsx`, `pages/gig/ViewerPanel.jsx`, `pages/gig/OfferList.jsx`, `pages/gig/OfferForm.jsx`, `pages/gig/validateOffer.js` |
 | Karim Hawa | Sign in & register | `06-auth.html` | `/signin`, `/register` | `pages/auth/SignInPage.jsx`, `pages/auth/RegisterPage.jsx`, `pages/auth/AuthCard.jsx`, `auth/*` |
@@ -170,6 +170,11 @@ have, so in Phase 2 each `save(next)` becomes the matching request and stores th
 `controllers/board.controller.js`, `controllers/me.controller.js`, `routes/board.route.js`,
 `routes/me.route.js`, and the demo board in `demoBoard.js`. All three are reads; changing a job
 happens on the job page's routes above.
+
+The Find work and My jobs pages call these routes with `frontend/src/lib/getJson.js` (same origin,
+the session cookie goes along). Their loading, error and empty states come from the real requests;
+a 401 on My jobs shows "Sign in again" instead of an error. In development Vite proxies `/api` to
+`http://localhost:5000` (set `API_URL` to point it elsewhere).
 
 **`GET /api/board`** — the Find work board, one page at a time. No token needed; with one, each
 row also says what became of your own offer.

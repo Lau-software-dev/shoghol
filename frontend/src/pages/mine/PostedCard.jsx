@@ -3,15 +3,15 @@ import Badge from '../../components/Badge'
 import StatusTrack from '../../components/StatusTrack'
 import { buttonClass } from '../../components/buttonStyles'
 import { GIG_STATUS } from '../../domain/gigStatus'
-import { OFFER_STATUS, acceptedOffer } from '../../domain/offers'
 import { daysUntil, inDays, money, shortDate } from '../../lib/format'
 
 const { OPEN, ASSIGNED, DELIVERED, CLOSED } = GIG_STATUS
 
 // One job you posted, on the Posted tab (05-mine.html): where it has got to, and what you can do next.
 // The poster's side of the job: who you picked, and the track. Actions happen on the job page.
+// `gig` is a row of GET /api/me/gigs: the job, plus offerCount, pendingCount and chosen.
 export default function PostedCard({ gig }) {
-  const chosen = acceptedOffer(gig) // set once the job is Assigned, Delivered or Closed
+  const { chosen } = gig // { name, amount } once the job is Assigned, Delivered or Closed; otherwise null
   const action = nextStep(gig)
 
   return (
@@ -23,7 +23,7 @@ export default function PostedCard({ gig }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <Badge status={gig.status} />
             <span className="text-xs text-muted">
-              {chosen ? `${chosen.freelancer.name} · ${money(chosen.amount)}` : `Posted ${shortDate(gig.postedAt)}`}
+              {chosen ? `${chosen.name} · ${money(chosen.amount)}` : `Posted ${shortDate(gig.postedAt)}`}
             </span>
           </div>
           <h3 className="mt-2 font-display text-xl font-bold tracking-tight text-ink">
@@ -77,14 +77,14 @@ function detail(gig) {
     case CLOSED:
       return 'finished'
     default: // cancelled
-      return gig.offers.length === 0 ? 'nobody offered in time' : 'cancelled before an offer was chosen'
+      return gig.offerCount === 0 ? 'nobody offered in time' : 'cancelled before an offer was chosen'
   }
 }
 
 // What the poster can do next, as a link to the job page where it happens. Marking a job delivered is
 // the freelancer's step (components.html: "The freelancer says it is done"), so it is not offered here.
 function nextStep(gig) {
-  const pending = gig.offers.filter((o) => o.status === OFFER_STATUS.PENDING).length
+  const pending = gig.pendingCount
   if (gig.status === OPEN && pending > 0)
     return { variant: 'commit', label: `Review ${pending} ${pending === 1 ? 'offer' : 'offers'}` }
   if (gig.status === OPEN || gig.status === ASSIGNED) return { variant: 'secondary', label: 'View job' }
