@@ -6,8 +6,10 @@ import helmet from "helmet";
 import requireJson from "./Middleware/requireJson.js";
 import createRateLimiter from "./Middleware/rateLimiter.js";
 import authRoute from "./routes/auth.route.js";
+import boardRoute from "./routes/board.route.js";
 import gigRoute from "./routes/gig.route.js";
 import healthRoute from "./routes/health.route.js";
+import meRoute from "./routes/me.route.js";
 import { HttpError } from "./utils/httpError.js";
 
 // The Express app without listening or connecting to the database, so the tests can drive it directly.
@@ -31,6 +33,8 @@ export function createApp({ trustProxy = Number(process.env.TRUST_PROXY ?? 0) } 
   app.use("/api/health", healthRoute);
   app.use("/api/auth", authRoute());
   app.use("/api/gigs", gigRoute());
+  app.use("/api/board", boardRoute());
+  app.use("/api/me", meRoute());
 
   app.use("/api", (_req, res) => res.status(404).json({ success: false, code: "not_found", message: "Nothing here." }));
 

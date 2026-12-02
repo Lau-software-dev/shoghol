@@ -1,29 +1,45 @@
-import { Link, useSearchParams } from 'react-router-dom'
-import { useAuth } from '../../auth/AuthContext'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import EmptyState from '../../components/EmptyState'
 import ErrorState from '../../components/ErrorState'
 import { GigRowSkeleton } from '../../components/GigRow'
 import { buttonClass } from '../../components/buttonStyles'
-import { isPoster, offerBy } from '../../domain/offers'
-import { useGigs } from '../../gigs/GigsContext'
+import { getJson } from '../../lib/getJson'
 import OfferRow from './OfferRow'
 import PostedCard, { PostedCardSkeleton } from './PostedCard'
 
-const newestFirst = (a, b) => b.postedAt.localeCompare(a.postedAt)
 const SMALL = 'px-3 py-1.5 text-xs'
 
-// My jobs (05-mine.html). Two sides of the same jobs: the ones you posted, and the ones you offered on.
+// My jobs (05-mine.html). Two sides of your jobs: the ones you posted, and the ones you offered on.
 // Which tab is open lives in the URL (?tab=offers), so a refresh or a shared link opens the same tab.
-// Only reachable signed in (RequireAuth in App.jsx), so `user` is always set here.
+// Both lists come from the API (GET /api/me/gigs and /api/me/offers), which reads who you are from the
+// session cookie: the page never sends a user id. They load together, so switching tabs is instant.
 export default function MinePage() {
   const [searchParams] = useSearchParams()
-  const { user } = useAuth()
-  const { gigs, status, retry } = useGigs()
+  const location = useLocation()
+  const [attempt, setAttempt] = useState(0) // Try again bumps it, which asks again
+  // The last answer, tagged with the attempt it answers: { attempt, posted, offered } or { attempt, failure, status }.
+  const [result, setResult] = useState(null)
 
+  useEffect(() => {
+    const ctl = new AbortController()
+    Promise.all([getJson('/me/gigs', { signal: ctl.signal }), getJson('/me/offers', { signal: ctl.signal })])
+      .then(([mine, offers]) => setResult({ attempt, posted: mine.gigs, offered: offers.offers }))
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        // 401: no session, or it expired. Not a server failure, so it gets its own panel, not Try again.
+        setResult({ attempt, failure: err.message, status: err.status === 401 ? 'signed_out' : 'error' })
+      })
+    return () => ctl.abort()
+  }, [attempt])
+
+  // 'loading' | 'error' | 'signed_out' | 'ready'
+  const status = result?.attempt !== attempt ? 'loading' : (result.status ?? 'ready')
+  const failure = result?.failure
   const tab = searchParams.get('tab') === 'offers' ? 'offers' : 'posted'
-  const posted = gigs.filter((g) => isPoster(g, user)).sort(newestFirst)
-  const offered = gigs.filter((g) => offerBy(g, user)).sort(newestFirst)
   const ready = status === 'ready'
+  const posted = ready ? result.posted : []
+  const offered = ready ? result.offered : []
   const shown = tab === 'posted' ? posted : offered
 
   return (
@@ -36,9 +52,18 @@ export default function MinePage() {
         {/* Cards and panels use <h3> like the design; this keeps the outline h1 → h2 → h3. */}
         <h2 className="sr-only">{tab === 'posted' ? 'Jobs you posted' : 'Your offers'}</h2>
 
-        {/* The four data states. Loading and error come from GigsProvider (?simulate=error,slow). */}
+        {/* The data states, from the real requests: waiting, failed, signed out, empty, or the jobs. */}
         {status === 'loading' && <Loading tab={tab} />}
-        {status === 'error' && <ErrorState title="My jobs would not load" onRetry={retry} />}
+        {status === 'error' && (
+          <ErrorState title="My jobs would not load" message={failure} onRetry={() => setAttempt((n) => n + 1)} />
+        )}
+        {status === 'signed_out' && (
+          <EmptyState title="Sign in again to see your jobs" text="Your session has ended. Sign in, and you will come back here.">
+            <Link to="/signin" state={{ from: location.pathname + location.search }} className={buttonClass('propose', SMALL)}>
+              Sign in
+            </Link>
+          </EmptyState>
+        )}
         {ready && shown.length === 0 && <Empty tab={tab} />}
         {ready && shown.length > 0 && tab === 'posted' && (
           <ul className="space-y-4">
@@ -49,8 +74,8 @@ export default function MinePage() {
         )}
         {ready && shown.length > 0 && tab === 'offers' && (
           <ul className="space-y-3">
-            {offered.map((gig) => (
-              <OfferRow key={gig.id} gig={gig} offer={offerBy(gig, user)} />
+            {offered.map(({ gig, offer }) => (
+              <OfferRow key={offer.id} gig={gig} offer={offer} />
             ))}
           </ul>
         )}
