@@ -10,6 +10,8 @@ const NUMBER = 'font-display text-xl font-bold tabular-nums tracking-tight'
 
 // One job on a list (02-browse.html, and "Open right now" on 01-home.html). The whole card links to the
 // job: the title's ::after stretches over the card. The action on the right depends on who is looking.
+// A row from GET /api/board brings offerCount and myOffer (your offer's status); a job that still comes
+// from the in-memory board (Home) brings its offers array instead, so both are read here.
 export default function GigRow({ gig, user }) {
   return (
     <li className="relative flex flex-wrap items-center gap-x-5 gap-y-3 rounded-card border border-line bg-paper px-5 py-4 transition hover:border-brand-300">
@@ -33,7 +35,7 @@ export default function GigRow({ gig, user }) {
         </span>
         <span className="text-right">
           <span className={LABEL}>Offers</span>
-          <span className={`${NUMBER} text-brand-700`}>{gig.offers.length}</span>
+          <span className={`${NUMBER} text-brand-700`}>{gig.offerCount ?? gig.offers.length}</span>
         </span>
         <span className="flex-1 sm:flex-none" />
         <RowAction gig={gig} user={user} />
@@ -60,8 +62,8 @@ export function GigRowSkeleton() {
 // "Is this mine?" — asked of the job and the viewer, every render.
 function RowAction({ gig, user }) {
   if (isPoster(gig, user)) return <Badge status="yours" />
-  const mine = offerBy(gig, user)
-  if (mine) return <Badge status={mine.status} />
+  const mine = gig.myOffer ?? offerBy(gig, user)?.status
+  if (mine) return <Badge status={mine} />
   // House rule: a job that is not Open takes no offers, so there is no button to press.
   if (!acceptsOffers(gig)) return null
   // `relative` lifts the button above the card-wide link so it gets its own click.

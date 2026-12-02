@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom'
 import Button from '../../components/Button'
 import EmptyState from '../../components/EmptyState'
 import { buttonClass } from '../../components/buttonStyles'
-import { filterGigs } from './filterGigs'
 
 const SMALL = 'px-3 py-1.5 text-xs'
 
@@ -17,12 +16,13 @@ const LOOSEN = {
 
 // Shown when the filters match nothing (02-browse.html): name the filter that is too tight, offer to drop
 // it — or the other way round, post the job yourself.
-export default function NoMatches({ gigs, filters, posterName, onChange, onClear }) {
+// `without` comes from GET /api/board: for each active filter, how many jobs match with that one dropped.
+export default function NoMatches({ filters, without, posterName, onChange, onClear }) {
   const active = Object.keys(LOOSEN).filter((key) => filters[key])
 
-  // Try dropping each active filter on its own. The one that brings back the most jobs is the one to offer.
+  // The filter whose removal brings back the most jobs is the one to offer.
   const best = active
-    .map((key) => ({ key, count: filterGigs(gigs, { ...filters, [key]: '' }).length }))
+    .map((key) => ({ key, count: without?.[key] ?? 0 }))
     .sort((a, b) => b.count - a.count)[0]
 
   const postJob = (

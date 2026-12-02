@@ -1,31 +1,47 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import ErrorState from '../../components/ErrorState'
 import GigRow, { GigRowSkeleton } from '../../components/GigRow'
-import { useGigs } from '../../gigs/GigsContext'
+import { getJson } from '../../lib/getJson'
 import FilterBar from './FilterBar'
-import { filterGigs } from './filterGigs'
 import NoMatches from './NoMatches'
 import Pagination from './Pagination'
 
 const LINK = 'font-bold text-brand-700 underline decoration-accent-400 decoration-2 underline-offset-4'
-const PER_PAGE = 10
 
-// Find work (02-browse.html). The filters live in the URL, not in state: every render reads them from
-// the address bar and filters the shared jobs again, so a refresh or a copied link shows the same results.
+// Find work (02-browse.html). The filters live in the URL, not in state: a refresh or a copied link shows
+// the same results. Every time the URL's query changes, the page asks the API for that page of the board
+// (GET /api/board?…); the server filters, sorts and pages, and answers with 10 jobs and the totals.
 export default function BrowsePage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
-  const { gigs, status, retry } = useGigs()
+  const [attempt, setAttempt] = useState(0) // Try again bumps it, which asks again
+  // The last answer, tagged with the request it answers: { key, board } or { key, failure }.
+  const [result, setResult] = useState(null)
 
   const filters = Object.fromEntries(searchParams)
-  const shown = filterGigs(gigs, filters)
+  const query = searchParams.toString()
+  const key = `${query}#${attempt}`
 
-  // Paging runs on the filtered list: 10 a page, and ?page= is kept between 1 and the last page.
-  const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE))
-  const page = Math.min(Math.max(parseInt(filters.page, 10) || 1, 1), pages)
-  const onPage = shown.slice((page - 1) * PER_PAGE, page * PER_PAGE)
+  useEffect(() => {
+    // A newer query (the next letter typed) cancels this one, so an old answer never lands last.
+    const ctl = new AbortController()
+    getJson(`/board?${query}`, { signal: ctl.signal })
+      .then((board) => setResult({ key: `${query}#${attempt}`, board }))
+      .catch((err) => {
+        if (err.name !== 'AbortError') setResult({ key: `${query}#${attempt}`, failure: err.message })
+      })
+    return () => ctl.abort()
+  }, [query, attempt])
+
+  // Loading until the answer for *this* query arrives; then the jobs, or what went wrong.
+  const status = result?.key !== key ? 'loading' : result.failure ? 'error' : 'ready'
+  const board = status === 'ready' ? result.board : null
+  const failure = result?.failure
+
+  // The server keeps ?page= between 1 and the last page; show the page it actually answered.
+  const page = board?.page ?? 1
 
   // A new page starts at the top, not where the last one was scrolled to.
   // Braces matter: an effect may only return a clean-up function, and scrollTo returns a promise in Chrome.
@@ -55,8 +71,9 @@ export default function BrowsePage() {
   const clearFilters = () => setSearchParams({})
 
   // Arrives from a "posted by" link (My jobs); the filter bar has no control for it, so say it here.
-  const posterName = filters.poster && gigs.find((g) => g.poster.email === filters.poster)?.poster.name
+  const posterName = filters.poster && board?.gigs.find((g) => g.poster.email === filters.poster)?.poster.name
 
+  const ready = Boolean(board)
   return (
     <section>
       <h1 className="font-display text-4xl font-bold tracking-[-0.02em] text-ink">Find work</h1>
@@ -64,12 +81,7 @@ export default function BrowsePage() {
         Everything currently posted. Make one offer per job — you can revise it while it is still pending.
       </p>
       <div className="mt-6 space-y-5">
-        <FilterBar
-          filters={filters}
-          count={status === 'ready' ? shown.length : null}
-          onChange={setFilter}
-          onClear={clearFilters}
-        />
+        <FilterBar filters={filters} count={ready ? board.total : null} onChange={setFilter} onClear={clearFilters} />
         {filters.poster && (
           <p className="text-sm text-muted">
             Jobs posted by <span className="font-bold text-ink">{posterName ?? filters.poster}</span> ·{' '}
@@ -80,7 +92,7 @@ export default function BrowsePage() {
         )}
         {/* Rows and panels use <h3> like the design; this keeps the outline h1 → h2 → h3 for screen readers. */}
         <h2 className="sr-only">Jobs</h2>
-        {/* The four data states. Loading and error come from GigsProvider (?simulate=slow, ?simulate=error). */}
+        {/* The four data states, now from the real request: waiting, failed, nothing found, or the jobs. */}
         {status === 'loading' && (
           <ul aria-busy="true" aria-label="Loading jobs" className="space-y-3">
             <GigRowSkeleton />
@@ -88,24 +100,26 @@ export default function BrowsePage() {
             <GigRowSkeleton />
           </ul>
         )}
-        {status === 'error' && <ErrorState title="The job board would not load" onRetry={retry} />}
-        {status === 'ready' && shown.length === 0 && (
+        {status === 'error' && (
+          <ErrorState title="The job board would not load" message={failure} onRetry={() => setAttempt((n) => n + 1)} />
+        )}
+        {ready && board.total === 0 && (
           <NoMatches
-            gigs={gigs}
             filters={filters}
+            without={board.without}
             posterName={posterName}
             onChange={setFilter}
             onClear={clearFilters}
           />
         )}
-        {status === 'ready' && shown.length > 0 && (
+        {ready && board.total > 0 && (
           <>
             <ul className="space-y-3">
-              {onPage.map((gig) => (
+              {board.gigs.map((gig) => (
                 <GigRow key={gig.id} gig={gig} user={user} />
               ))}
             </ul>
-            <Pagination page={page} pages={pages} linkTo={pageLink} />
+            <Pagination page={page} pages={board.pages} linkTo={pageLink} />
           </>
         )}
       </div>
