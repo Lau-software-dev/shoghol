@@ -4,7 +4,7 @@ import Badge from '../../components/Badge'
 import Button from '../../components/Button'
 import { buttonClass } from '../../components/buttonStyles'
 import { GIG_STATUS, acceptsOffers } from '../../domain/gigStatus'
-import { OFFER_STATUS, acceptedOffer, canOffer, isPoster, offerBy } from '../../domain/offers'
+import { OFFER_STATUS, acceptedOffer, canOffer, isPoster, offerBy, offerCount } from '../../domain/offers'
 import { peopleOffered } from '../../lib/format'
 import OfferForm from './OfferForm'
 import { OfferRow } from './OfferList'
@@ -70,7 +70,7 @@ function PosterPanel({ gig, busy, onCancel, onClose }) {
           }
         >
           <strong className="font-bold">You posted this.</strong>{' '}
-          <span className="text-muted">{peopleOffered(gig.offers.length)}</span>
+          <span className="text-muted">{peopleOffered(offerCount(gig))}</span>
         </Bar>
       )
     case GIG_STATUS.ASSIGNED:
@@ -178,7 +178,7 @@ function FreelancerPanel({ gig, user, busy, onOffer, onDeliver }) {
           )
         }
       >
-        {peopleOffered(gig.offers.length)}{' '}
+        {peopleOffered(offerCount(gig))}{' '}
         <span className="text-muted">You cannot see what they said, and they cannot see you.</span>
       </Bar>
       {writing && <OfferForm budget={gig.budget} onSubmit={onOffer} onCancel={() => setWriting(false)} />}

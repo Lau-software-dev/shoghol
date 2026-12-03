@@ -17,8 +17,8 @@ CSC443 Web Programming · Fall 2026 · Section 31
 React rebuild of the Shoghol design pack (the spec — not copied in).
 
 ```
-frontend/   React 19 + Vite + Tailwind CSS 3.4.19 + React Router — runs on its own, demo data in React state
-backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth (not wired to the frontend in Phase 1)
+frontend/   React 19 + Vite + Tailwind CSS 3.4.19 + React Router — talks to the backend through `/api`
+backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth
 ```
 
 ## Who builds what
@@ -51,13 +51,17 @@ other jobs (`/browse?poster=…`) and an offer links back to its job.
 
 ## Run it
 
-You need Node.js 20.19+ (or 22.12+) and Git. The frontend needs no server: sign-in and jobs are demo data held in React state.
+You need Node.js 20.19+ (or 22.12+) and Git. Sign-in, Find work, My jobs and the job page talk to
+the backend, so run both (two terminals). `dev:memory` needs no MongoDB account: it starts a throwaway
+database with the demo people and jobs.
 
 ```sh
 git clone https://github.com/Lau-software-dev/shoghol.git
-cd shoghol/frontend
-npm install
-npm run dev                # open http://localhost:5173
+cd shoghol/backend && npm install
+npm run dev:memory         # API on http://localhost:5000, data lost when it stops
+
+cd shoghol/frontend && npm install
+npm run dev                # open http://localhost:5173 — Vite sends /api to the backend
 ```
 
 `npm run build` makes the production build in `frontend/dist/`; `npm test` runs the tests.
@@ -78,16 +82,16 @@ All in [`docs/screenshots/`](docs/screenshots/), taken at 1280px (desktop) and 3
 | Sign in / register | ![Sign in](docs/screenshots/06-signin.png) ![Register](docs/screenshots/06-register.png) |
 | Phone (390px) | ![Find work on a phone](docs/screenshots/02-browse-phone.png) ![My jobs on a phone](docs/screenshots/05-mine-phone.png) |
 
-Demo accounts (password `shoghol123` for all — the sign-in page has buttons that fill them in):
+Demo accounts (password `password123` for all — the sign-in page has buttons that fill them in):
 `emma.chakkour@lau.edu`, `karim.hawa@lau.edu`, `giovanny.raad@lau.edu`, `lea.haddad@lau.edu`,
 `njteh.balian@lau.edu`. Emma posted the logo and translation jobs, Karim the calculus one,
-Giovanny the photo one. Registering adds an account to state; a reload resets everything.
+Giovanny the photo one. They come from the backend's seed (`backend/src/seed.js`).
 
-Data states are simulated on purpose: jobs arrive after 400 ms (skeleton meanwhile).
-Add `?simulate=error` to any address to make the first load fail (then *Try again*), or
-`?simulate=slow` for a 2-second wait.
+Home and Post a job still read the in-memory jobs in `GigsProvider`, whose data states are simulated:
+jobs arrive after 400 ms (skeleton meanwhile); `?simulate=error` makes the first load fail (then
+*Try again*), `?simulate=slow` waits 2 seconds.
 
-The backend is kept for Phase 2 (`cd backend && npm install && npm run dev`, `npm test`).
+Backend tests: `cd backend && npm test`. With your own MongoDB, copy `.env.template` to `.env` and use `npm run dev`.
 
 ## Frontend
 
@@ -106,7 +110,7 @@ frontend/src/
   components/StatusTrack.jsx the signature component — <StatusTrack gig={gig} />
   components/TextField.jsx   labelled input; error wired with aria-invalid/-describedby
   components/Button.jsx      variants: propose, commit, secondary, quiet, destroy
-  auth/                      AuthProvider (React state), demoUsers, useAuth(), RequireAuth, validateRegister
+  auth/                      AuthProvider (API session), demoUsers, useAuth(), RequireAuth, validateRegister
   layout/                    site header (account menu) + page shell
   pages/                     surfaces (placeholders until built), auth pages, track preview
 ```
@@ -161,9 +165,10 @@ Controllers `fail(status, code, message)` and the error handler in `app.js` answ
 | `GET /api/me/gigs` | token | `{ gigs }` — My jobs, Posted tab |
 | `GET /api/me/offers` | token | `{ offers }` — My jobs, My offers tab |
 
-Not wired to the frontend yet (Phase 1 keeps the jobs in `GigsProvider`). Every gig write
-answers with the whole job as that viewer may now see it, the same shape the frontend's job objects
-have, so in Phase 2 each `save(next)` becomes the matching request and stores the `gig` it returns.
+Every gig write answers with the whole job as that viewer may now see it, the same shape as
+`GET /api/gigs/:id`: the job page (`pages/gig/GigPage.jsx`) loads the job with that GET, sends each
+action as the matching POST, and shows the `gig` it gets back. If the server refuses (`409`: someone
+got there first), it shows the reason, says nothing changed, and loads the job again.
 
 ### Find work and My jobs (Giovanny)
 
@@ -239,19 +244,23 @@ user from the token, so there is no way to ask for someone else's jobs or offers
 - **Protect a route**: `router.post("/", verifyToken, handler)` — then `req.userId` is set.
   `<RequireAuth>` in the frontend is convenience only; the API must check on its own.
 - In components: `const { user, status, signIn, register, signOut } = useAuth()`.
-- **Phase 1 frontend**: `AuthProvider` does not call this API. It keeps the accounts and the
-  signed-in user in React state, seeded from `auth/demoUsers.js`, with the same error codes
-  (`wrong_login`, `email_taken`, `bad_*`). In Phase 2, swap its three functions for API calls.
-  Tests sign someone in with `<AuthProvider initialUser="emma.chakkour@lau.edu">`.
+- **Frontend**: `AuthProvider` asks `GET /api/auth/me` once on load (`status` is `'loading'` until
+  then), and `signIn` / `register` / `signOut` call login / signup / logout. Errors are
+  `RequestError`s with the server's `code` (`wrong_login`, `email_taken`, `bad_*`), which the pages
+  switch on. Requests go through `lib/getJson.js` (`getJson`, `postJson`).
+- **Tests** run against `test/fakeApi.js`, which replaces `fetch` with the same routes, shapes and
+  status codes: `fakeApi({ signedIn: 'emma.chakkour@lau.edu' })`. `<AuthProvider initialUser={user}>`
+  skips the request instead.
 - Not built: password reset and email verification.
 
-### Where the data lives (Phase 1)
+### Where the data lives
 
-The jobs are one array in `useState` inside `GigsProvider`, shared through context, as the brief
+Find work, My jobs and the job page read the API (see above). Home and Post a job still use the
+Phase 1 store: the jobs are one array in `useState` inside `GigsProvider`, shared through context, as the brief
 asks ("held in React state"). A page reads `gigs` and changes it in two steps: a pure rule from
 `domain/offers.js` builds the whole next job (or throws, and nothing changes), then one `save(next)`
 — a single `setGigs` — replaces it. Every page reading `gigs` (job detail, Find work, My jobs)
-re-renders from the same array, so there are no copies to keep in sync:
+re-renders from the same array, so there are no copies to keep in sync. That is how Phase 1 worked:
 
 ```jsx
 const { gigs, save } = useGigs()
@@ -259,8 +268,8 @@ const gig = gigs.find((g) => g.id === gigId)
 save(withAcceptedOffer(gig, offer.id))        // Find work: filter(gigs…)  My jobs: gigs.filter((g) => isPoster(g, user))
 ```
 
-Only the poster is shown the offer list and the poster's buttons — in Phase 1 the rule lives in
-the interface; in Phase 2 the API enforces it and `save` becomes a request.
+Only the poster is shown the offer list and the poster's buttons. The API enforces that too: it
+sends other viewers only their own offer, plus `offerCount`.
 
 ## House rule
 

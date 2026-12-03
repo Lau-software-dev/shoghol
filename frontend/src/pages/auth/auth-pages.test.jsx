@@ -9,6 +9,7 @@ import RequireAuth from '../../auth/RequireAuth'
 import { validateRegister } from '../../auth/validateRegister'
 import RegisterPage from './RegisterPage'
 import SignInPage from './SignInPage'
+import { fakeApi } from '../../test/fakeApi'
 
 const Where = () => {
   const { user } = useAuth()
@@ -20,10 +21,12 @@ const Where = () => {
   )
 }
 
-function renderAt(path, initialUser) {
-  return render(
+// As the app runs it: AuthProvider asks the (fake) API who is signed in; `signedIn` is that session's email.
+function renderAt(path, signedIn = null) {
+  const api = fakeApi({ signedIn })
+  render(
     <MemoryRouter initialEntries={[path]}>
-      <AuthProvider initialUser={initialUser}>
+      <AuthProvider>
         <Routes>
           <Route path="/signin" element={<SignInPage />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -40,6 +43,7 @@ function renderAt(path, initialUser) {
       </AuthProvider>
     </MemoryRouter>,
   )
+  return api
 }
 
 async function fillRegister(user, { name, email, skills, password }) {
@@ -89,6 +93,26 @@ describe('sign in', () => {
     expect(await screen.findByTestId('who')).toHaveTextContent('Karim Hawa <karim.hawa@lau.edu> KH')
   })
 
+  it('signs in through the API, which then knows who is asking', async () => {
+    const api = renderAt('/signin')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Emma Chakkour' }))
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByTestId('who')).toHaveTextContent('Emma Chakkour')
+    expect(api.calls).toContain('POST /api/auth/login')
+    expect(api.signedIn).toBe('emma.chakkour@lau.edu')
+  })
+
+  it('shows the server’s message when it cannot be reached', async () => {
+    const api = renderAt('/signin')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Karim Hawa' }))
+    api.failNext(502, 'offline', 'Can’t reach the server. Check your connection and try again.')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Can’t reach the server')
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+  })
+
   it('skips the form when already signed in', async () => {
     renderAt('/signin', 'emma.chakkour@lau.edu')
     expect(await screen.findByTestId('where')).toHaveTextContent('/')
@@ -124,6 +148,14 @@ describe('register', () => {
     const user = userEvent.setup()
     await fillRegister(user, { name: 'Rami Saad', email: 'rami.saad@lau.edu', skills: 'Video', password: 'hunter22!' })
     expect(await screen.findByTestId('who')).toHaveTextContent('Rami Saad <rami.saad@lau.edu> RS')
+  })
+
+  it('never sends a form the rules refuse', async () => {
+    const api = renderAt('/register')
+    const user = userEvent.setup()
+    await fillRegister(user, { name: 'Rami Saad', email: 'rami.saad@gmail.com', skills: 'Video', password: 'hunter22!' })
+    expect(screen.getByLabelText(/university email/i)).toHaveAttribute('aria-invalid', 'true')
+    expect(api.calls).not.toContain('POST /api/auth/signup')
   })
 })
 
