@@ -5,6 +5,7 @@ import helmet from "helmet";
 
 import requireJson from "./Middleware/requireJson.js";
 import createRateLimiter from "./Middleware/rateLimiter.js";
+import requestLogger from "./Middleware/requestLogger.js";
 import authRoute from "./routes/auth.route.js";
 import boardRoute from "./routes/board.route.js";
 import gigRoute from "./routes/gig.route.js";
@@ -23,6 +24,7 @@ export function createApp({ trustProxy = Number(process.env.TRUST_PROXY ?? 0) } 
   // Behind a host's proxy (Render, Railway…) set TRUST_PROXY=1 so req.ip is the visitor, not the proxy.
   app.set("trust proxy", trustProxy);
 
+  app.use(requestLogger);
   app.use(helmet());
   app.use(express.json({ limit: "100kb" }));
   app.use(cors({ origin: FRONTEND_URL, credentials: true }));
