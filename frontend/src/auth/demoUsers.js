@@ -1,38 +1,16 @@
-// Demo accounts for Phase 1. There is no server: these live in React state (see AuthProvider) and are
-// gone on reload. The names and emails match the posters and freelancers in gigs/seed.js, so signing
-// in as Emma makes you the poster of her jobs. Every demo account uses DEMO_PASSWORD.
+// The demo accounts the backend seeds (backend/src/seed.js, with `npm run dev:memory` or SEED_DEMO=true).
+// The sign-in page offers the first few as buttons that fill the form; the server does the checking.
+// The names and emails match the posters and freelancers of the seeded jobs, so signing in as Emma
+// makes you the poster of her jobs.
 
-export const DEMO_PASSWORD = 'shoghol123'
+export const DEMO_PASSWORD = 'password123' // backend/src/seed.js DEMO_PASSWORD
 
-const person = (name, skills) => {
-  const email = `${name.toLowerCase().replace(/\s+/g, '.')}@lau.edu`
-  const initials = name
-    .split(/\s+/)
-    .map((part) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()
-  return { id: email, name, initials, email, skills, password: DEMO_PASSWORD }
-}
-
-export const makeUser = ({ name, email, skills, password }) => ({
-  ...person(name.trim(), skills.trim()),
-  id: email.trim().toLowerCase(),
-  email: email.trim().toLowerCase(),
-  password,
-})
+const person = (name) => ({ name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@lau.edu` })
 
 export const DEMO_USERS = [
-  person('Emma Chakkour', 'Design, photography'),
-  person('Karim Hawa', 'Tutoring, web development'),
-  person('Giovanny Raad', 'Design, video editing'),
-  person('Lea Haddad', 'Illustration'),
-  person('Njteh Balian', 'Branding'),
+  person('Emma Chakkour'),
+  person('Karim Hawa'),
+  person('Giovanny Raad'),
+  person('Lea Haddad'),
+  person('Njteh Balian'),
 ]
-
-/** What the rest of the app sees: never the password. */
-export const publicUser = (user) => {
-  if (!user) return null
-  const { password: _hidden, ...rest } = user
-  return rest
-}

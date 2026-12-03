@@ -1,4 +1,4 @@
-// Checks the offer form before anything is sent. The store (and in Phase 2 the API) checks again.
+// Checks the offer form before anything is sent. The API checks again.
 
 export const NOTE_MAX = 280
 

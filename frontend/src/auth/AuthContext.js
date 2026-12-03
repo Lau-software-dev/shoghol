@@ -4,7 +4,8 @@ export const AuthContext = createContext(null)
 
 /**
  * { user, status, signIn, register, signOut }
- * Held in React state against demo accounts (demoUsers.js). status is always 'ready'; user is null when signed out.
+ * From the API's session cookie (see AuthProvider). status is 'loading' until the server has said who is
+ * signed in, then 'ready'; user is null when signed out.
  */
 export function useAuth() {
   const auth = useContext(AuthContext)

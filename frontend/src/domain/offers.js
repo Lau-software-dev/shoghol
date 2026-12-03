@@ -2,7 +2,8 @@ import { GIG_STATUS, acceptsOffers } from './gigStatus'
 
 // The house rule, as pure functions: each takes a gig and returns the next gig, or throws a RuleError.
 // Nothing is mutated, so a change is all-or-nothing — the caller swaps the whole gig or keeps the old one.
-// In Phase 2 the API enforces the same rules (accept inside one MongoDB transaction).
+// The API enforces the same rules on its own (accept inside one MongoDB transaction); the job page now
+// sends its actions there. These stay for what the interface shows (canOffer, offerBy…) and as the spec.
 
 export const OFFER_STATUS = Object.freeze({
   PENDING: 'pending',
@@ -23,6 +24,12 @@ export const isPoster = (gig, user) => Boolean(user) && gig.poster.email === use
 
 export const offerBy = (gig, user) =>
   user ? (gig.offers ?? []).find((offer) => offer.freelancer.email === user.email) : undefined
+
+/**
+ * How many offers the job has. From the API only the poster gets every offer; anyone else gets just
+ * their own, plus offerCount for the total.
+ */
+export const offerCount = (gig) => gig.offerCount ?? (gig.offers ?? []).length
 
 export const acceptedOffer = (gig) => (gig.offers ?? []).find((offer) => offer.status === OFFER_STATUS.ACCEPTED)
 

@@ -1,64 +1,65 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getJson, postJson, RequestError } from '../lib/getJson'
 import { AuthContext } from './AuthContext'
-import { DEMO_USERS, makeUser, publicUser } from './demoUsers'
 import { validateRegister } from './validateRegister'
 
-// Errors carry a code the pages switch on, and a message ready to show.
-const fail = (code, message) => Object.assign(new Error(message), { code })
+// Who is signed in, for the whole app. The session is an HttpOnly cookie the page cannot read, so the
+// server is asked once on load (GET /api/auth/me); sign in, register and sign out then update `user`
+// from the server's replies. Errors are RequestErrors carrying the server's code (wrong_login,
+// email_taken, bad_email…) and a message ready to show.
+//
+// `initialUser` (a user object, or null for signed out) skips the question to the server: tests use it.
+export default function AuthProvider({ children, initialUser }) {
+  const given = initialUser !== undefined
+  const [user, setUser] = useState(given ? initialUser : null)
+  const [status, setStatus] = useState(given ? 'ready' : 'loading')
 
-const findByEmail = (accounts, email) => accounts.find((a) => a.email === email.trim().toLowerCase())
+  useEffect(() => {
+    if (given) return
+    const ctl = new AbortController()
+    getJson('/auth/me', { signal: ctl.signal })
+      .then((data) => {
+        setUser(data.user ?? null)
+        setStatus('ready')
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        // The server could not say: treat the visitor as signed out. Pages that need the API say so themselves.
+        setUser(null)
+        setStatus('ready')
+      })
+    return () => ctl.abort()
+  }, [given])
 
-// Who is signed in, for the whole app — held in React state, checked against demo accounts.
-// No server and no storage: a reload signs you out and forgets new accounts.
-// `initialUser` (an email, or a user object) starts someone signed in; tests use it.
-export default function AuthProvider({ children, initialUser = null, accounts: seed = DEMO_USERS }) {
-  const [accounts, setAccounts] = useState(() =>
-    // A signed-in user passed as an object who is not a demo account joins the list.
-    initialUser && typeof initialUser === 'object' && !findByEmail(seed, initialUser.email)
-      ? [...seed, { ...initialUser, email: initialUser.email.toLowerCase() }]
-      : seed,
-  )
-  const [currentEmail, setCurrentEmail] = useState(() =>
-    initialUser ? (initialUser.email ?? initialUser).toLowerCase() : null,
-  )
-  const user = useMemo(
-    () => publicUser(currentEmail ? findByEmail(accounts, currentEmail) : null),
-    [accounts, currentEmail],
-  )
+  const signIn = useCallback(async ({ email, password }) => {
+    const data = await postJson('/auth/login', { email, password })
+    setUser(data.user)
+    return data.user
+  }, [])
 
-  const signIn = useCallback(
-    async ({ email, password }) => {
-      const account = findByEmail(accounts, email)
-      // Same answer for an unknown email and a wrong password: never say which half was wrong.
-      if (!account || account.password !== password)
-        throw fail('wrong_login', 'That email and password do not match.')
-      setCurrentEmail(account.email)
-      return publicUser(account)
-    },
-    [accounts],
-  )
+  const register = useCallback(async (fields) => {
+    // Same rules as the server, so a mistake never costs a request; the server checks again anyway.
+    const [field] = Object.keys(validateRegister(fields))
+    if (field) throw new RequestError(400, `bad_${field}`, validateRegister(fields)[field])
+    const data = await postJson('/auth/signup', fields)
+    setUser(data.user)
+    return data.user
+  }, [])
 
-  const register = useCallback(
-    async (fields) => {
-      const errors = validateRegister(fields)
-      const [field] = Object.keys(errors)
-      if (field) throw fail(`bad_${field}`, errors[field])
-      if (findByEmail(accounts, fields.email))
-        throw fail('email_taken', 'An account already uses that email. Sign in instead.')
-      const account = makeUser(fields)
-      setAccounts((list) => [...list, account])
-      setCurrentEmail(account.email)
-      return publicUser(account)
-    },
-    [accounts],
-  )
+  // Signed out here even if the server can't be reached: the page should not go on acting as someone
+  // who asked to leave. The cookie then lasts until it expires or the next sign-out gets through.
+  const signOut = useCallback(async () => {
+    try {
+      await postJson('/auth/logout')
+    } catch {
+      // see above
+    }
+    setUser(null)
+  }, [])
 
-  const signOut = useCallback(async () => setCurrentEmail(null), [])
-
-  // status stays in the shape for callers that waited on a server; with local state it is always ready.
   const value = useMemo(
-    () => ({ user, status: 'ready', signIn, register, signOut }),
-    [user, signIn, register, signOut],
+    () => ({ user, status, signIn, register, signOut }),
+    [user, status, signIn, register, signOut],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
