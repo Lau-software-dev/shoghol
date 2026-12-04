@@ -5,13 +5,13 @@ import Button from '../../components/Button'
 import { validateGig } from './validateGig'
 import ErrorState from '../../components/ErrorState'
 import { useAuth } from '../../auth/AuthContext'
-import { useGigs } from '../../gigs/GigsContext'
 import { GIG_STATUS } from '../../domain/gigStatus'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { Link, useBlocker, useNavigate, useSearchParams } from 'react-router-dom'
 import EmptyState from '../../components/EmptyState'
 import { buttonClass } from '../../components/buttonStyles'
 import { isPoster } from '../../domain/offers'
+import { deleteJson, getJson, patchJson, postJson } from '../../lib/getJson'
 
 function CannotEdit({ title, text, to, label }) {
   return (
@@ -39,13 +39,15 @@ function toFields(gig) {
 
 function GigForm({ start, gig }) {
   const [fields, setFields] = useState(start)
- 
+
   const [touched, setTouched] = useState({})
-  const { user } = useAuth()
-  const { add, save } = useGigs()
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
   const navigate = useNavigate()
   const saved = useRef(false)
   const found = validateGig(fields)
+  const { signOut } = useAuth()
+  const [askDelete, setAskDelete] = useState(false)
   const errors = Object.fromEntries(Object.entries(found).filter(([key]) => touched[key]))
   const count = Object.keys(errors).length
   const dirty = Object.keys(start).some((key) => fields[key] !== start[key])
@@ -71,7 +73,7 @@ function GigForm({ start, gig }) {
     setTouched({ ...touched, [key]: true })
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
     // Submitting counts as touching every field, so the ones never typed in show their errors too.
     setTouched(Object.fromEntries(Object.keys(fields).map((key) => [key, true])))
@@ -87,24 +89,45 @@ function GigForm({ start, gig }) {
       budget: Number(fields.budget),
       wantedBy: fields.wantedBy,
     }
-    let id
-    if (gig) {
-      save({ ...gig, ...changes })
-      id = gig.id
-    } else {
-      const newGig = {
-        ...changes,
-        id: crypto.randomUUID(),
-        postedAt: new Date().toLocaleDateString('en-CA'),
-        poster: { name: user.name, email: user.email },
-        status: GIG_STATUS.OPEN,
-        offers: [],
+    // Send to the server: PATCH to change an existing job, POST to create a new one.
+    // Either way it answers with the saved job, so we go to its page.
+    setSending(true)
+    setSendError('')
+    try {
+      const data = gig
+        ? await patchJson(`/gigs/${gig.id}`, changes)
+        : await postJson('/gigs', changes)
+      saved.current = true
+      navigate(`/gigs/${data.gig.id}`)
+    } catch (err) {
+      if (err.status === 401) {
+        saved.current = true
+        await signOut()
+        return
       }
-      add(newGig)
-      id = newGig.id
+      setSendError(err.message)
+      setSending(false)
     }
-    saved.current = true
-    navigate(`/gigs/${id}`)
+  }
+
+  // Delete: only reachable in edit mode, after confirming in the dialog.
+  async function handleDelete() {
+    setAskDelete(false)
+    setSending(true)
+    setSendError('')
+    try {
+      await deleteJson(`/gigs/${gig.id}`)
+      saved.current = true
+      navigate('/mine')
+    } catch (err) {
+      if (err.status === 401) {
+        saved.current = true
+        await signOut()
+        return
+      }
+      setSendError(err.message)
+      setSending(false)
+    }
   }
 
   // Cancel just leaves. If the form is dirty, the blocker stops it and the dialog asks first.
@@ -175,17 +198,26 @@ function GigForm({ start, gig }) {
           error={errors.description}
         />
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
-          <Button type="submit" variant="propose">
-            {gig ? 'Save changes' : 'Post the job'}
-          </Button>
+          <Button type="submit" variant="propose" disabled={sending}>
+            {sending ? (gig ? 'Saving…' : 'Posting…') : gig ? 'Save changes' : 'Post the job'}            </Button>
           <Button variant="quiet" onClick={leave}>Cancel</Button>
           <span className="flex-1" />
+          {gig && (
+            <Button variant="destroy" onClick={() => setAskDelete(true)} disabled={sending}>
+              Delete job
+            </Button>
+          )}
           {count > 0 && (
             <span className="text-xs font-bold text-red-700">
               {NUMBER_WORDS[count]} {count === 1 ? 'field needs' : 'fields need'} attention
             </span>
           )}
         </div>
+        {sendError && (
+          <p role="alert" className="text-sm font-bold text-red-700">
+            {sendError}
+          </p>
+        )}
       </form>
       <ConfirmDialog
         open={blocker.state === 'blocked'}
@@ -199,6 +231,16 @@ function GigForm({ start, gig }) {
           ? 'Your changes are not saved until you click Save changes.'
           : 'Nothing is saved until the job is on the board.'}
       </ConfirmDialog>
+      <ConfirmDialog
+        open={askDelete}
+        title="Delete this job?"
+        cancelLabel="Keep it"
+        confirmLabel="Delete"
+        onCancel={() => setAskDelete(false)}
+        onConfirm={handleDelete}
+      >
+        The job and every offer on it are removed for good. This cannot be undone.
+      </ConfirmDialog>
     </section>
   )
 }
@@ -206,15 +248,39 @@ function GigForm({ start, gig }) {
 export default function PostPage() {
   const [searchParams] = useSearchParams()
   const editId = searchParams.get('edit')
-  const { gigs, status, retry } = useGigs()
   const { user } = useAuth()
+  const [gig, setGig] = useState(null)
+  const [status, setStatus] = useState('loading') // 'loading', 'ready', 'missing' or 'error'
+  const [failure, setFailure] = useState('')
+  const [attempt, setAttempt] = useState(0)
+
+  // Edit mode: ask the server for the job. Runs again if the id in the address changes, or on Try again.
+  useEffect(() => {
+    if (!editId) return
+    getJson(`/gigs/${editId}`)
+      .then((data) => {
+        setGig(data.gig)
+        setStatus('ready')
+      })
+      .catch((err) => {
+        if (err.status === 404) {
+          setStatus('missing')
+        } else {
+          setFailure(err.message)
+          setStatus('error')
+        }
+      })
+  }, [editId, attempt])
+
+  function retry() {
+    setStatus('loading')
+    setAttempt((n) => n + 1)
+  }
 
   if (!editId) return <GigForm key="new" start={EMPTY} gig={null} />
   if (status === 'loading') return <p className="text-sm text-muted">Loading the job…</p>
-  if (status === 'error') return <ErrorState title="This job would not load" onRetry={retry} />
-
-  const gig = gigs.find((g) => g.id === editId)
-  if (!gig) {
+  if (status === 'error') return <ErrorState title="This job would not load" message={failure} onRetry={retry} />
+  if (status === 'missing') {
     return <CannotEdit title="That job is not on the board" text="The link may be wrong, or the job was removed." to="/browse" label="Find work" />
   }
   if (!isPoster(gig, user)) {
@@ -226,4 +292,3 @@ export default function PostPage() {
 
   return <GigForm key={gig.id} start={toFields(gig)} gig={gig} />
 }
-

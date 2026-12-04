@@ -28,7 +28,7 @@ backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth
 | Member | Surface | Spec | Route | Files |
 |---|---|---|---|---|
 | Emma Chakkour | Home | `01-home.html` | `/` | `pages/home/HomePage.jsx`, `pages/home/RuleCard.jsx` |
-| Emma Chakkour | Post a job (and edit) | `04-post.html` | `/post`, `/post?edit=:gigId` | `pages/post/PostPage.jsx`, `pages/post/validateGig.js`, `components/ConfirmDialog.jsx`, `domain/categories.js` |
+| Emma Chakkour | Post a job (and edit, delete) | `04-post.html` | `/post`, `/post?edit=:gigId` | `pages/post/PostPage.jsx`, `pages/post/validateGig.js`, `components/ConfirmDialog.jsx`, `domain/categories.js`, `patchJson` and `deleteJson` in `lib/getJson.js`; API: `updateGig` and `deleteGig` in `backend/src/controllers/gig.controller.js`, their two routes in `backend/src/routes/gig.route.js`, `backend/src/Middleware/requestLogger.js` |
 | Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/filterGigs.js`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js`, `lib/getJson.js`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
 | Giovanny Raad | My jobs | `05-mine.html` | `/mine`, `/mine?tab=offers` | `pages/mine/MinePage.jsx`, `pages/mine/PostedCard.jsx`, `pages/mine/OfferRow.jsx`, `components/EmptyState.jsx`, `components/ErrorState.jsx`; API: `backend/src/controllers/me.controller.js`, `backend/src/routes/me.route.js` |
 | Karim Hawa | Job detail | `03-gig.html` | `/gigs/:gigId` | `pages/gig/GigPage.jsx`, `pages/gig/ViewerPanel.jsx`, `pages/gig/OfferList.jsx`, `pages/gig/OfferForm.jsx`, `pages/gig/validateOffer.js` |
@@ -136,7 +136,7 @@ backend/src/
   models/                    User, RevokedToken, Gig, Offer
   controllers/               auth.controller.js, gig.controller.js, board.controller.js, me.controller.js
   routes/                    auth.route.js, gig.route.js, board.route.js, me.route.js, health.route.js
-  Middleware/                verifyToken, requireJson, authLimits, rateLimiter
+  Middleware/                verifyToken, requireJson, authLimits, rateLimiter, requestLogger
   utils/                     generateTokenAndSetCookie, validateUser, validateGig, httpError
   seed.js                    inserts the demo board for `npm run dev:memory` (password "password123")
   demoBoard.js               the Phase 1 board: 45 jobs from 13 people
@@ -157,6 +157,8 @@ Controllers `fail(status, code, message)` and the error handler in `app.js` answ
 | `GET /api/gigs` | `?status=open&category=Design` | `{ gigs }` cards with `offerCount` |
 | `POST /api/gigs` | `{ title, category, description, budget, wantedBy }` | 201 `{ gig }` |
 | `GET /api/gigs/:id` | | `{ gig }` — poster sees every offer, others only their own |
+| `PATCH /api/gigs/:id` | poster, open job · `{ title, category, description, budget, wantedBy }` | `{ gig }` |
+| `DELETE /api/gigs/:id` | poster, open job | `{ id }` — its offers are deleted too |
 | `POST /api/gigs/:id/offers` | `{ amount, days, message }` | 201 `{ gig }` |
 | `POST /api/gigs/:id/offers/:offerId/accept` | poster | `{ gig }` — one transaction |
 | `POST /api/gigs/:id/offers/:offerId/reject` | poster | `{ gig }` |
@@ -230,6 +232,34 @@ required.
 Status: **200**, or **401** `signed_out`. Neither `/api/me` route takes a user id: both read the
 user from the token, so there is no way to ask for someone else's jobs or offers, and no 403 case.
 
+### Editing and deleting a job (Emma)
+
+`updateGig` and `deleteGig` in `controllers/gig.controller.js`, routed in `routes/gig.route.js`
+behind `verifyToken`. Both check, in this order:
+
+| Check | Answer |
+|---|---|
+| Signed in (`verifyToken`) | **401** `signed_out` |
+| The job exists (`findGig`) | **404** `not_found` |
+| The signed-in user is the poster (`posterOnly`: the job's `poster` from the database against `req.userId` from the token, never an id the client sent) | **403** `not_poster` |
+| The job is still Open | **409** `not_open` |
+| The fields are valid (`cleanGig`, edit only) | **400** `bad_title`, `bad_budget`… |
+
+**`PATCH /api/gigs/:id`** — body `{ title, category, description, budget, wantedBy }`. Only those five
+fields change; `poster` and `status` cannot be set from the request. Answers **200** `{ gig }`, the
+same shape as `GET /api/gigs/:id`.
+
+**`DELETE /api/gigs/:id`** — no fields. Deletes the job's offers, then the job. Answers **200**
+`{ success: true, id }`.
+
+On the frontend, Post a job sends `POST /api/gigs`, edit mode loads with `GET /api/gigs/:id` and saves
+with `PATCH`, and Delete job (behind a confirm dialog) sends `DELETE`. The form checks the same limits
+as `cleanGig` while you type; a 401 signs the user out so `RequireAuth` sends them to sign in and back.
+
+`Middleware/requestLogger.js` prints one line per request (`PATCH /api/gigs/… 403 8ms`): method, path,
+status and time. It is the first `app.use` in `app.js`, so requests refused by later middleware are
+logged too.
+
 ### Auth
 
 - **Accounts**: full name, `@lau.edu` email (checked on the server, not just the form),
@@ -279,3 +309,22 @@ the same operation; a job that is not Open accepts no offers; nobody offers on t
 accept, cancel and new offers each run in one MongoDB transaction and touch the job document,
 so two of them racing conflict and only one commits; a partial unique index on `Offer` refuses a
 second accepted offer even if a bug got past that. `gigs.test.js` races two accepts to prove it.
+
+## Problems we hit
+
+**The in-memory database timed out on Windows (Emma).** The first `npm run dev:memory` failed with
+`Instance failed to start within 10000ms`: Windows was checking the newly downloaded `mongod.exe`
+before letting it run. The second start worked. npm had also skipped `mongodb-memory-server`'s install
+script (it pre-downloads MongoDB); that was harmless, since it downloads on first start instead.
+
+**A DELETE with no body got 415 (Emma).** `requireJson` refuses any write that is not JSON, and a delete
+has nothing to send. `deleteJson` sends `Content-Type: application/json` with an empty `{}` body.
+
+**The form accepted what the server refused (Emma).** Post a job only checked that fields were filled
+in, so a 5-character description passed the form and was refused by `cleanGig` after submitting.
+`validateGig.js` now checks the same limits as the server, so the message appears under the field while
+typing.
+
+**React thought we were signed in after the session ended (Emma).** The page cannot read the HttpOnly
+cookie, so its `user` and the real session can disagree, e.g. after signing out in another tab. The
+form then got a 401. On a 401 it now calls `signOut()`, and `RequireAuth` sends the user to sign in.
