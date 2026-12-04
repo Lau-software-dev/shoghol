@@ -247,7 +247,7 @@ user from the token, so there is no way to ask for someone else's jobs or offers
 - **Frontend**: `AuthProvider` asks `GET /api/auth/me` once on load (`status` is `'loading'` until
   then), and `signIn` / `register` / `signOut` call login / signup / logout. Errors are
   `RequestError`s with the server's `code` (`wrong_login`, `email_taken`, `bad_*`), which the pages
-  switch on. Requests go through `lib/getJson.js` (`getJson`, `postJson`).
+  switch on. Requests go through `lib/getJson.js` (`getJson`, `postJson`, `patchJson`, `deleteJson`).
 - **Tests** run against `test/fakeApi.js`, which replaces `fetch` with the same routes, shapes and
   status codes: `fakeApi({ signedIn: 'emma.chakkour@lau.edu' })`. `<AuthProvider initialUser={user}>`
   skips the request instead.
