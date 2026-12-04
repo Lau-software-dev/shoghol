@@ -11,7 +11,7 @@ import { Link, useBlocker, useNavigate, useSearchParams } from 'react-router-dom
 import EmptyState from '../../components/EmptyState'
 import { buttonClass } from '../../components/buttonStyles'
 import { isPoster } from '../../domain/offers'
-import { getJson, patchJson, postJson } from '../../lib/getJson'
+import { deleteJson, getJson, patchJson, postJson } from '../../lib/getJson'
 
 function CannotEdit({ title, text, to, label }) {
   return (
@@ -46,6 +46,8 @@ function GigForm({ start, gig }) {
   const navigate = useNavigate()
   const saved = useRef(false)
   const found = validateGig(fields)
+  const { signOut } = useAuth()
+  const [askDelete, setAskDelete] = useState(false)
   const errors = Object.fromEntries(Object.entries(found).filter(([key]) => touched[key]))
   const count = Object.keys(errors).length
   const dirty = Object.keys(start).some((key) => fields[key] !== start[key])
@@ -98,10 +100,36 @@ function GigForm({ start, gig }) {
       saved.current = true
       navigate(`/gigs/${data.gig.id}`)
     } catch (err) {
+      if (err.status === 401) {
+        saved.current = true
+        await signOut()
+        return
+      }
       setSendError(err.message)
       setSending(false)
     }
   }
+
+  // Delete: only reachable in edit mode, after confirming in the dialog.
+  async function handleDelete() {
+    setAskDelete(false)
+    setSending(true)
+    setSendError('')
+    try {
+      await deleteJson(`/gigs/${gig.id}`)
+      saved.current = true
+      navigate('/mine')
+    } catch (err) {
+      if (err.status === 401) {
+        saved.current = true
+        await signOut()
+        return
+      }
+      setSendError(err.message)
+      setSending(false)
+    }
+  }
+
   // Cancel just leaves. If the form is dirty, the blocker stops it and the dialog asks first.
   function leave() {
     navigate(gig ? `/gigs/${gig.id}` : '/')
@@ -174,6 +202,11 @@ function GigForm({ start, gig }) {
             {sending ? (gig ? 'Saving…' : 'Posting…') : gig ? 'Save changes' : 'Post the job'}            </Button>
           <Button variant="quiet" onClick={leave}>Cancel</Button>
           <span className="flex-1" />
+          {gig && (
+            <Button variant="destroy" onClick={() => setAskDelete(true)} disabled={sending}>
+              Delete job
+            </Button>
+          )}
           {count > 0 && (
             <span className="text-xs font-bold text-red-700">
               {NUMBER_WORDS[count]} {count === 1 ? 'field needs' : 'fields need'} attention
@@ -197,6 +230,16 @@ function GigForm({ start, gig }) {
         {gig
           ? 'Your changes are not saved until you click Save changes.'
           : 'Nothing is saved until the job is on the board.'}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={askDelete}
+        title="Delete this job?"
+        cancelLabel="Keep it"
+        confirmLabel="Delete"
+        onCancel={() => setAskDelete(false)}
+        onConfirm={handleDelete}
+      >
+        The job and every offer on it are removed for good. This cannot be undone.
       </ConfirmDialog>
     </section>
   )

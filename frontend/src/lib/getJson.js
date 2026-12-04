@@ -47,3 +47,12 @@ export function patchJson(path, body = {}, { signal } = {}) {
     signal,
   })
 }
+
+export function deleteJson(path, { signal } = {}) {
+  return request(path, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+    signal,
+  })
+}

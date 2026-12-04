@@ -8,7 +8,7 @@ function day(offset) {
   return d.toLocaleDateString('en-CA')
 }
 
-const GOOD = { title: 'Logo', category: 'Design', budget: '50', wantedBy: day(3), description: 'A logo.' }
+const GOOD = { title: 'Logo', category: 'Design', budget: '50', wantedBy: day(3), description: 'A logo for the robotics team.' }
 
 describe('validateGig', () => {
   it('passes a complete form', () => {
