@@ -48,6 +48,7 @@ function GigForm({ start, gig }) {
   const found = validateGig(fields)
   const { signOut } = useAuth()
   const [askDelete, setAskDelete] = useState(false)
+    const [deleting, setDeleting] = useState(false)
   const errors = Object.fromEntries(Object.entries(found).filter(([key]) => touched[key]))
   const count = Object.keys(errors).length
   const dirty = Object.keys(start).some((key) => fields[key] !== start[key])
@@ -112,8 +113,8 @@ function GigForm({ start, gig }) {
 
   // Delete: only reachable in edit mode, after confirming in the dialog.
   async function handleDelete() {
-    setAskDelete(false)
-    setSending(true)
+    setDeleting(false)
+    setDeleting(true)
     setSendError('')
     try {
       await deleteJson(`/gigs/${gig.id}`)
