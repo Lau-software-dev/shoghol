@@ -14,7 +14,7 @@ export default function SignInPage() {
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState(null) // { code, message } from AuthProvider
+  const [error, setError] = useState(null) // { code, message } from the API, through AuthProvider
   const [busy, setBusy] = useState(false)
 
   if (user) return <Navigate to={back} replace />
@@ -93,7 +93,7 @@ export default function SignInPage() {
           </form>
         </AuthCard>
 
-        {/* Phase 1 has no server: accounts are demo data held in React state. */}
+        {/* The accounts the backend seeds for the demo (backend/src/seed.js). */}
         <div className="rounded-card border border-line bg-surface px-5 py-4">
           <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Demo accounts</p>
           <p className="mt-1 text-xs text-muted">

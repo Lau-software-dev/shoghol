@@ -4,11 +4,13 @@ import {
   cancelGig,
   closeGig,
   createGig,
+  deleteGig,
   getGig,
   listGigs,
   makeOffer,
   markDelivered,
   rejectOffer,
+  updateGig,
 } from "../controllers/gig.controller.js";
 import verifyToken from "../Middleware/verifyToken.js";
 
@@ -19,6 +21,8 @@ export default function gigRoute() {
 
   router.get("/", listGigs);
   router.post("/", verifyToken, createGig);
+  router.patch("/:id", verifyToken, updateGig);
+  router.delete("/:id", verifyToken, deleteGig);
   router.get("/:id", getGig);
 
   router.post("/:id/offers", verifyToken, makeOffer);

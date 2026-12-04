@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import Badge from '../../components/Badge'
@@ -6,16 +6,8 @@ import Button from '../../components/Button'
 import StatusTrack from '../../components/StatusTrack'
 import { buttonClass } from '../../components/buttonStyles'
 import { acceptsOffers } from '../../domain/gigStatus'
-import {
-  isPoster,
-  withAcceptedOffer,
-  withCancelled,
-  withClosed,
-  withDelivered,
-  withNewOffer,
-  withRejectedOffer,
-} from '../../domain/offers'
-import { useGigs } from '../../gigs/GigsContext'
+import { isPoster, offerCount } from '../../domain/offers'
+import { getJson, postJson } from '../../lib/getJson'
 import { longDate, money, shortDate } from '../../lib/format'
 import OfferList from './OfferList'
 import ViewerPanel from './ViewerPanel'
@@ -24,52 +16,88 @@ const LABEL = 'text-[11px] font-bold uppercase tracking-[0.12em] text-muted'
 
 // Job detail (03-gig.html). Three viewers — the poster, another signed-in user, signed out — and the
 // screen changes shape after an accept: the track moves, one offer is marked, the rest are rejected,
-// and the offer form is gone. The job is read from the shared `gigs` state; every change is a rule
-// from domain/offers.js (whole next job, or throw) followed by one save(), so nothing is half-applied.
-// Only the poster is shown the offer list and the poster's actions: in Phase 1 the rule lives here.
+// and the offer form is gone.
+//
+// The job comes from the API (GET /api/gigs/:id), which decides what this viewer may see: the poster
+// gets every offer, anyone else only their own, and everyone the offerCount. Every action is one POST
+// that the server checks and applies whole (accepting runs in one transaction), and it answers with the
+// job as it now stands, which replaces the one on screen. If the server refuses, nothing changed.
 export default function GigPage() {
   const { gigId } = useParams()
   const { user } = useAuth()
-  const { gigs, status, retry, save } = useGigs()
+  // A new job, or a new viewer, starts fresh: no last job's messages or half-written offer.
+  return <GigView key={`${gigId}|${user?.id ?? ''}`} gigId={gigId} />
+}
+
+function GigView({ gigId }) {
+  const { user, status: authStatus } = useAuth()
+  const [attempt, setAttempt] = useState(0) // Try again bumps it, which asks again
+  // The last answer, tagged with the request it answers: { key, gig } or { key, failure, missing }.
+  const [result, setResult] = useState(null)
+  const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState(null)
   const [announcement, setAnnouncement] = useState('')
 
-  if (status === 'loading') return <GigSkeleton />
-  if (status === 'error') return <LoadError onRetry={retry} />
+  // What the server shows depends on who is asking, so signing in or out asks again.
+  const key = `${gigId}|${user?.id ?? ''}|${attempt}`
+  const path = `/gigs/${encodeURIComponent(gigId)}`
 
-  const gig = gigs.find((g) => g.id === gigId)
-  if (!gig) return <Missing />
+  useEffect(() => {
+    if (authStatus === 'loading') return // wait to know who is asking, so the job loads once
+    const ctl = new AbortController()
+    getJson(path, { signal: ctl.signal })
+      .then((data) => setResult({ key, gig: data.gig }))
+      .catch((err) => {
+        if (err.name !== 'AbortError') setResult({ key, failure: err.message, missing: err.status === 404 })
+      })
+    return () => ctl.abort()
+  }, [key, path, authStatus])
+
+  if (result?.key !== key) return <GigSkeleton />
+  if (result.missing) return <Missing />
+  if (result.failure) return <LoadError message={result.failure} onRetry={() => setAttempt((n) => n + 1)} />
+
+  const { gig } = result
   const poster = isPoster(gig, user)
+  const show = (next) => setResult((r) => (r?.key === key ? { ...r, gig: next } : r))
 
-  // Apply one rule to this job. If the rule refuses, the job is left exactly as it was.
-  const apply = (rule, said) => {
+  // One action on this job. The server answers with the whole job, which replaces the one on screen.
+  // If it refuses (someone else got there first, the job moved on), nothing changed there; the job is
+  // asked for again so the screen shows where it actually is now.
+  async function send(action, body, said) {
+    setBusy(true)
     setFailure(null)
     try {
-      save(rule(gig))
+      const data = await postJson(`${path}${action}`, body)
+      show(data.gig)
       setAnnouncement(said)
     } catch (err) {
       setFailure(err.message)
+      if (err.status === 409) getJson(path).then((data) => show(data.gig), () => {})
+    } finally {
+      setBusy(false)
     }
   }
 
   const actions = {
-    // The offer form shows its own errors, so this one throws instead of using `apply`.
-    offer: (fields) => {
-      // One offer per person per job (the rule enforces it), so the email makes a unique id.
-      save(withNewOffer(gig, user, fields, `${gig.id}:${user?.email}`))
+    // The offer form shows its own errors, so this one throws instead of using `send`.
+    offer: async (fields) => {
+      const data = await postJson(`${path}/offers`, fields)
+      show(data.gig)
       setAnnouncement('Your offer was sent.')
     },
-    cancel: () => apply(withCancelled, 'Job cancelled.'),
-    close: () => apply(withClosed, 'Job closed.'),
-    deliver: () => apply((g) => withDelivered(g, user), 'Marked as delivered.'),
+    cancel: () => send('/cancel', {}, 'Job cancelled.'),
+    close: () => send('/close', {}, 'Job closed.'),
+    deliver: () => send('/deliver', {}, 'Marked as delivered.'),
   }
   const accept = (offer) =>
-    apply(
-      (g) => withAcceptedOffer(g, offer.id),
+    send(
+      `/offers/${encodeURIComponent(offer.id)}/accept`,
+      {},
       `Accepted ${offer.freelancer.name}’s offer. Every other offer was rejected.`,
     )
   const reject = (offer) =>
-    apply((g) => withRejectedOffer(g, offer.id), `Rejected ${offer.freelancer.name}’s offer.`)
+    send(`/offers/${encodeURIComponent(offer.id)}/reject`, {}, `Rejected ${offer.freelancer.name}’s offer.`)
 
   return (
     <article>
@@ -100,7 +128,7 @@ export default function GigPage() {
           <dt className={`mt-3 ${LABEL}`}>Wanted by</dt>
           <dd className="font-display text-base font-bold text-ink">{longDate(gig.wantedBy)}</dd>
           <dt className={`mt-3 ${LABEL}`}>Offers</dt>
-          <dd className="font-display text-3xl font-bold tabular-nums tracking-tight text-brand-700">{gig.offers.length}</dd>
+          <dd className="font-display text-3xl font-bold tabular-nums tracking-tight text-brand-700">{offerCount(gig)}</dd>
         </dl>
       </div>
 
@@ -113,13 +141,13 @@ export default function GigPage() {
         </div>
       )}
 
-      <ViewerPanel gig={gig} user={user} busy={false} actions={actions} />
+      <ViewerPanel gig={gig} user={user} busy={busy} actions={actions} />
 
       {poster && (
         <OfferList
           offers={gig.offers}
           open={acceptsOffers(gig)}
-          busy={false}
+          busy={busy}
           onAccept={accept}
           onReject={reject}
         />
@@ -163,12 +191,12 @@ function GigSkeleton() {
 }
 
 /** Plain words, no status code, always a retry. */
-function LoadError({ onRetry }) {
+function LoadError({ message, onRetry }) {
   return (
     <div role="alert" className="rounded-card border border-red-200 bg-red-50 px-6 py-14 text-center">
       <h1 className="font-display text-2xl font-bold tracking-tight text-red-900">This job would not load</h1>
       <p className="mx-auto mt-3 max-w-sm text-sm text-red-900/70">
-        The jobs did not arrive. This usually passes in a moment.
+        {message} This usually passes in a moment.
       </p>
       <div className="mt-7">
         <Button variant="commit" className="px-3 py-1.5 text-xs" onClick={onRetry}>
