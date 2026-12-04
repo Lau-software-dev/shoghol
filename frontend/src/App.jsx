@@ -1,7 +1,6 @@
 import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider } from 'react-router-dom'
 import AuthProvider from './auth/AuthProvider'
 import RequireAuth from './auth/RequireAuth'
-import GigsProvider from './gigs/GigsProvider'
 import Layout from './layout/Layout'
 import RegisterPage from './pages/auth/RegisterPage'
 import SignInPage from './pages/auth/SignInPage'
@@ -12,10 +11,6 @@ import MinePage from './pages/mine/MinePage'
 import Placeholder from './pages/Placeholder'
 import StatusTrackPreview from './pages/StatusTrackPreview'
 import PostPage from './pages/post/PostPage'
-
-// Demo switches for the simulated data states: ?simulate=error fails the first load, ?simulate=slow waits 2s.
-// They combine — ?simulate=error,slow fails first, then Try again shows the skeleton for 2s.
-const simulate = new URLSearchParams(window.location.search).get('simulate') ?? ''
 
 // A data router (createBrowserRouter), not <BrowserRouter>: Post a job needs useBlocker to warn before
 // leaving with unsaved changes, and useBlocker only works with a data router. Created once, outside App.
@@ -53,9 +48,7 @@ const router = createBrowserRouter(
 export default function App() {
   return (
     <AuthProvider>
-      <GigsProvider delay={simulate.includes('slow') ? 2000 : 400} failFirst={simulate.includes('error')}>
-        <RouterProvider router={router} />
-      </GigsProvider>
+      <RouterProvider router={router} />
     </AuthProvider>
   )
 }
