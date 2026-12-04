@@ -48,7 +48,7 @@ function GigForm({ start, gig }) {
   const found = validateGig(fields)
   const { signOut } = useAuth()
   const [askDelete, setAskDelete] = useState(false)
-    const [deleting, setDeleting] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const errors = Object.fromEntries(Object.entries(found).filter(([key]) => touched[key]))
   const count = Object.keys(errors).length
   const dirty = Object.keys(start).some((key) => fields[key] !== start[key])
@@ -113,7 +113,7 @@ function GigForm({ start, gig }) {
 
   // Delete: only reachable in edit mode, after confirming in the dialog.
   async function handleDelete() {
-    setDeleting(false)
+    setAskDelete(false)
     setDeleting(true)
     setSendError('')
     try {
@@ -127,7 +127,7 @@ function GigForm({ start, gig }) {
         return
       }
       setSendError(err.message)
-      setSending(false)
+      setDeleting(false)
     }
   }
 
@@ -199,13 +199,14 @@ function GigForm({ start, gig }) {
           error={errors.description}
         />
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
-          <Button type="submit" variant="propose" disabled={sending}>
-            {sending ? (gig ? 'Saving…' : 'Posting…') : gig ? 'Save changes' : 'Post the job'}            </Button>
+          <Button type="submit" variant="propose" disabled={sending || deleting}>
+            {sending ? (gig ? 'Saving…' : 'Posting…') : gig ? 'Save changes' : 'Post the job'}
+          </Button>
           <Button variant="quiet" onClick={leave}>Cancel</Button>
           <span className="flex-1" />
           {gig && (
-            <Button variant="destroy" onClick={() => setAskDelete(true)} disabled={sending}>
-              Delete job
+            <Button variant="destroy" onClick={() => setAskDelete(true)} disabled={sending || deleting}>
+              {deleting ? 'Deleting…' : 'Delete job'}
             </Button>
           )}
           {count > 0 && (
