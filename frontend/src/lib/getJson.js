@@ -38,3 +38,12 @@ export function postJson(path, body = {}, { signal } = {}) {
     signal,
   })
 }
+
+export function patchJson(path, body = {}, { signal } = {}) {
+  return request(path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+}
