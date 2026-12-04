@@ -35,8 +35,8 @@ backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth
 | Karim Hawa | Sign in & register | `06-auth.html` | `/signin`, `/register` | `pages/auth/SignInPage.jsx`, `pages/auth/RegisterPage.jsx`, `pages/auth/AuthCard.jsx`, `auth/*` |
 | Karim Hawa | Status track (shared component) | `components.html` | `/dev/status-track` (preview) | `components/StatusTrack.jsx`, `domain/gigStatus.js`, `domain/offers.js`, `components/Badge.jsx`, `components/Button.jsx`, `components/TextField.jsx`, `layout/*` |
 
-Shared by everyone: `App.jsx` (routes), `gigs/GigsProvider.jsx` + `gigs/GigsContext.js` (the jobs in state,
-set up by Karim), `gigs/seed.js` (the 45 demo jobs, written by Giovanny), `components/buttonStyles.js`.
+Shared by everyone: `App.jsx` (routes), `gigs/seed.js` (the 45 demo jobs, written by Giovanny; now used
+by the frontend tests), `components/buttonStyles.js`.
 
 ## Entities
 
@@ -87,10 +87,6 @@ Demo accounts (password `password123` for all — the sign-in page has buttons t
 `njteh.balian@lau.edu`. Emma posted the logo and translation jobs, Karim the calculus one,
 Giovanny the photo one. They come from the backend's seed (`backend/src/seed.js`).
 
-Home and Post a job still read the in-memory jobs in `GigsProvider`, whose data states are simulated:
-jobs arrive after 400 ms (skeleton meanwhile); `?simulate=error` makes the first load fail (then
-*Try again*), `?simulate=slow` waits 2 seconds.
-
 Backend tests: `cd backend && npm test`. With your own MongoDB, copy `.env.template` to `.env` and use `npm run dev`.
 
 ## Frontend
@@ -104,8 +100,8 @@ Fonts (Chivo, Karla) are embedded in `frontend/src/fonts.css`, so it works offli
 frontend/src/
   domain/gigStatus.js        GIG_STATUS, trackFor(status), acceptsOffers(gig)
   domain/offers.js           the house rule as pure functions: withAcceptedOffer(gig, id), canOffer, isPoster…
-  gigs/GigsProvider.jsx      the jobs: ONE array in useState, shared via context — useGigs() → { gigs, status, retry, save, add }
-  gigs/seed.js               the demo jobs it starts from
+  lib/getJson.js             every request to the API: getJson, postJson, patchJson, deleteJson
+  gigs/seed.js               the Phase 1 demo jobs, now only used by the tests (test/fakeApi.js)
   components/Badge.jsx       status vocabulary — <Badge status="open" />, "accepted", "yours"…
   components/StatusTrack.jsx the signature component — <StatusTrack gig={gig} />
   components/TextField.jsx   labelled input; error wired with aria-invalid/-describedby
@@ -285,18 +281,13 @@ logged too.
 
 ### Where the data lives
 
-Find work, My jobs and the job page read the API (see above). Home and Post a job still use the
-Phase 1 store: the jobs are one array in `useState` inside `GigsProvider`, shared through context, as the brief
-asks ("held in React state"). A page reads `gigs` and changes it in two steps: a pure rule from
-`domain/offers.js` builds the whole next job (or throws, and nothing changes), then one `save(next)`
-— a single `setGigs` — replaces it. Every page reading `gigs` (job detail, Find work, My jobs)
-re-renders from the same array, so there are no copies to keep in sync. That is how Phase 1 worked:
-
-```jsx
-const { gigs, save } = useGigs()
-const gig = gigs.find((g) => g.id === gigId)
-save(withAcceptedOffer(gig, offer.id))        // Find work: filter(gigs…)  My jobs: gigs.filter((g) => isPoster(g, user))
-```
+In the database, through the API. Every page asks the API for what it shows and sends every change
+to it: Home and Find work (`GET /api/board`), the job page (`GET /api/gigs/:id` and its POST actions),
+Post a job (`POST /api/gigs`; edit mode `GET` + `PATCH /api/gigs/:id`; Delete job `DELETE`), and
+My jobs (`GET /api/me/gigs`, `/api/me/offers`). No page keeps its own copy of the jobs: after a
+change, the page shows the job the server sends back. Requests go through `lib/getJson.js`, which
+sends the session cookie and turns a failure into a `RequestError` with the server's status, code
+and message.
 
 Only the poster is shown the offer list and the poster's buttons. The API enforces that too: it
 sends other viewers only their own offer, plus `offerCount`.
