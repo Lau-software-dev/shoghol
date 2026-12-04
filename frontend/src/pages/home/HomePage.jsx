@@ -28,23 +28,27 @@ const RULES = [
 
 export default function HomePage() {
   const { user } = useAuth()
-  const [attempt, setAttempt] = useState(0) // Try again bumps it, which asks again
-  // The last answer, tagged with the attempt it answers: { attempt, gigs } or { attempt, failure }.
-  const [result, setResult] = useState(null)
+  const [status, setStatus] = useState('loading') // 'loading', 'ready' or 'error'
+  const [openGigs, setOpenGigs] = useState([])
+  const [failure, setFailure] = useState('')
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    const ctl = new AbortController()
-    getJson('/board', { signal: ctl.signal })
-      .then((board) => setResult({ attempt, gigs: board.gigs }))
-      .catch((err) => {
-        if (err.name !== 'AbortError') setResult({ attempt, failure: err.message })
+    getJson('/board')
+      .then((board) => {
+        setOpenGigs(board.gigs.filter((gig) => gig.status === GIG_STATUS.OPEN).slice(0, 3))
+        setStatus('ready')
       })
-    return () => ctl.abort()
+      .catch((err) => {
+        setFailure(err.message)
+        setStatus('error')
+      })
   }, [attempt])
 
-  const status = result?.attempt !== attempt ? 'loading' : result.failure ? 'error' : 'ready'
-  const failure = result?.failure
-  const openGigs = (result?.gigs ?? []).filter((gig) => gig.status === GIG_STATUS.OPEN).slice(0, 3)
+  function retry() {
+    setStatus('loading')
+    setAttempt((n) => n + 1)
+  }
   return (
     <>
       <section className="overflow-hidden rounded-card border border-line bg-ink text-paper px-6 py-14 sm:px-12 sm:py-20">
@@ -102,7 +106,7 @@ export default function HomePage() {
             <ErrorState
               title="The open jobs would not load"
               message={failure}
-              onRetry={() => setAttempt((n) => n + 1)}
+              onRetry={retry}
             />
           </div>
         )}
