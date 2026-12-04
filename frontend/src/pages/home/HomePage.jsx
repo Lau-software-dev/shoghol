@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { buttonClass } from '../../components/buttonStyles'
-import { useGigs } from '../../gigs/GigsContext'
+import { getJson } from '../../lib/getJson'
 import { GIG_STATUS } from '../../domain/gigStatus'
 import { useAuth } from '../../auth/AuthContext'
 import GigRow, { GigRowSkeleton } from '../../components/GigRow'
@@ -26,9 +27,28 @@ const RULES = [
 
 
 export default function HomePage() {
-  const { gigs, status, retry } = useGigs()
-  const openGigs = gigs.filter((gig) => gig.status === GIG_STATUS.OPEN).slice(0, 3)
   const { user } = useAuth()
+  const [status, setStatus] = useState('loading') // 'loading', 'ready' or 'error'
+  const [openGigs, setOpenGigs] = useState([])
+  const [failure, setFailure] = useState('')
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    getJson('/board')
+      .then((board) => {
+        setOpenGigs(board.gigs.filter((gig) => gig.status === GIG_STATUS.OPEN).slice(0, 3))
+        setStatus('ready')
+      })
+      .catch((err) => {
+        setFailure(err.message)
+        setStatus('error')
+      })
+  }, [attempt])
+
+  function retry() {
+    setStatus('loading')
+    setAttempt((n) => n + 1)
+  }
   return (
     <>
       <section className="overflow-hidden rounded-card border border-line bg-ink text-paper px-6 py-14 sm:px-12 sm:py-20">
@@ -83,7 +103,11 @@ export default function HomePage() {
         )}
         {status === 'error' && (
           <div className="mt-5">
-            <ErrorState title="The open jobs would not load" onRetry={retry} />
+            <ErrorState
+              title="The open jobs would not load"
+              message={failure}
+              onRetry={retry}
+            />
           </div>
         )}
       </section>
