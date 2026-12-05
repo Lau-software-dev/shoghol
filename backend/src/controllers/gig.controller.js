@@ -210,6 +210,39 @@ export async function acceptOffer(req, res) {
   return answer(res, gigId, req.userId);
 }
 
+// ── The freelancer's own offer: revise or withdraw it while it is still pending ───────────────
+
+/** The offer on this job, if it is this user's and can still change; otherwise 404, 403 or 409. */
+async function ownPendingOffer(gig, offerId, userId) {
+  const offer = mongoose.isValidObjectId(offerId) ? await Offer.findOne({ _id: offerId, gig: gig._id }) : null;
+  if (!offer) fail(404, "not_found", "There is no such offer on this job.");
+  // Ownership is checked against the offer in the database, never an id the client sent.
+  if (!sameId(offer.freelancer, userId)) fail(403, "not_yours", "Only the person who made this offer can change it.");
+  if (offer.status !== OFFER_STATUS.PENDING || gig.status !== GIG_STATUS.OPEN)
+    fail(409, "offer_gone", "This offer can no longer be changed.");
+  return offer;
+}
+
+/** PATCH /api/gigs/:id/offers/:offerId  { amount, days, message } — revise your pending offer. */
+export async function reviseOffer(req, res) {
+  const fields = cleanOffer(req.body);
+  const gig = await findGig(req.params.id);
+  const offer = await ownPendingOffer(gig, req.params.offerId, req.userId);
+  // Still pending at the moment of writing: an accept that lands first makes this match nothing.
+  const done = await Offer.updateOne({ _id: offer._id, status: OFFER_STATUS.PENDING }, { $set: fields });
+  if (!done.matchedCount) fail(409, "offer_gone", "This offer can no longer be changed.");
+  return answer(res, gig._id, req.userId);
+}
+
+/** DELETE /api/gigs/:id/offers/:offerId — withdraw your pending offer. You may offer again later. */
+export async function withdrawOffer(req, res) {
+  const gig = await findGig(req.params.id);
+  const offer = await ownPendingOffer(gig, req.params.offerId, req.userId);
+  const done = await Offer.deleteOne({ _id: offer._id, status: OFFER_STATUS.PENDING });
+  if (!done.deletedCount) fail(409, "offer_gone", "This offer can no longer be changed.");
+  return answer(res, gig._id, req.userId);
+}
+
 /** POST /api/gigs/:id/offers/:offerId/reject — the poster says no to one offer; the job stays open. */
 export async function rejectOffer(req, res) {
   const gig = await findGig(req.params.id);
