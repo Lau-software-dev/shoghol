@@ -31,14 +31,16 @@ backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth
 |---|---|---|---|---|
 | Emma Chakkour | Home | `01-home.html` | `/` | `pages/home/HomePage.jsx`, `pages/home/RuleCard.jsx` |
 | Emma Chakkour | Post a job (and edit, delete) | `04-post.html` | `/post`, `/post?edit=:gigId` | `pages/post/PostPage.jsx`, `pages/post/validateGig.js`, `components/ConfirmDialog.jsx`, `domain/categories.js`, `patchJson` and `deleteJson` in `lib/getJson.js`; API: `updateGig` and `deleteGig` in `backend/src/controllers/gig.controller.js`, their two routes in `backend/src/routes/gig.route.js`, `backend/src/Middleware/requestLogger.js` |
-| Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js`, `lib/getJson.js`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
+| Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
 | Giovanny Raad | My jobs | `05-mine.html` | `/mine`, `/mine?tab=offers` | `pages/mine/MinePage.jsx`, `pages/mine/PostedCard.jsx`, `pages/mine/OfferRow.jsx`, `components/EmptyState.jsx`, `components/ErrorState.jsx`; API: `backend/src/controllers/me.controller.js`, `backend/src/routes/me.route.js`; Revise / Withdraw: `reviseOffer` and `withdrawOffer` in `backend/src/controllers/gig.controller.js` and their two routes in `backend/src/routes/gig.route.js`, the revise form and buttons in `pages/gig/OfferForm.jsx` and `pages/gig/ViewerPanel.jsx`; the poster link on `pages/gig/GigPage.jsx` |
 | Karim Hawa | Job detail | `03-gig.html` | `/gigs/:gigId` | `pages/gig/GigPage.jsx`, `pages/gig/ViewerPanel.jsx`, `pages/gig/OfferList.jsx`, `pages/gig/OfferForm.jsx`, `pages/gig/validateOffer.js`; API: `backend/src/controllers/gig.controller.js` (list, get, create, offer, accept, reject, cancel, deliver, close), `backend/src/routes/gig.route.js`, `backend/src/models/Gig.js`, `backend/src/models/Offer.js`, `backend/src/utils/validateGig.js`, `backend/src/__tests__/gigs.test.js` |
 | Karim Hawa | Sign in & register | `06-auth.html` | `/signin`, `/register` | `pages/auth/SignInPage.jsx`, `pages/auth/RegisterPage.jsx`, `pages/auth/AuthCard.jsx`, `auth/*`; API: `backend/src/controllers/auth.controller.js`, `backend/src/routes/auth.route.js`, `backend/src/models/User.js`, `backend/src/models/RevokedToken.js`, `backend/src/Middleware/verifyToken.js`, `authLimits.js`, `rateLimiter.js`, `requireJson.js`, `backend/src/utils/generateTokenAndSetCookie.js`, `validateUser.js`, `httpError.js`, `backend/src/__tests__/auth.test.js`; the backend set-up: `app.js`, `server.js`, `config/*`, `devMemoryServer.js`, `seed.js`, `routes/health.route.js` |
 | Karim Hawa | Status track (shared component) | `components.html` | `/dev/status-track` (preview) | `components/StatusTrack.jsx`, `domain/gigStatus.js`, `domain/offers.js`, `components/Badge.jsx`, `components/Button.jsx`, `components/TextField.jsx`, `layout/*` |
 
 Shared by everyone: `App.jsx` (routes), `gigs/seed.js` (the 45 demo jobs, written by Giovanny; now used
-by the frontend tests), `components/buttonStyles.js`.
+by the frontend tests), `components/buttonStyles.js`, `lib/format.js` (Karim's money and date helpers,
+moved to `lib/` by Giovanny, who added `daysUntil`), `lib/getJson.js` (Giovanny started it with
+`getJson`; Karim and Emma added `postJson`, `patchJson` and `deleteJson`).
 
 ## Data model (MongoDB, through Mongoose)
 
@@ -144,7 +146,7 @@ frontend/src/
   components/Button.jsx      variants: propose, commit, secondary, quiet, destroy
   auth/                      AuthProvider (API session), demoUsers, useAuth(), RequireAuth, validateRegister
   layout/                    site header (account menu) + page shell
-  pages/                     surfaces (placeholders until built), auth pages, track preview
+  pages/                     the six surfaces, the auth pages, and the status-track preview
 ```
 
 ### The status track
