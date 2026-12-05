@@ -12,7 +12,9 @@ CSC443 Web Programming · Fall 2026 · Section 31
 
 **Topic 04 — Freelance Gig Board** · brief reference `CSC443-F26 · T04 · rev A`
 
-**Live:** https://shoghol-gamma.vercel.app
+**Live:** https://shoghol-gamma.vercel.app (front end, Vercel)
+**API:** https://shoghol.onrender.com/api (Render; the front end reaches it through `/api`, see `frontend/vercel.json`).
+The free Render service sleeps after 15 minutes idle; the first request then takes about a minute.
 
 React rebuild of the Shoghol design pack (the spec — not copied in).
 
@@ -31,23 +33,38 @@ backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth
 | Emma Chakkour | Post a job (and edit, delete) | `04-post.html` | `/post`, `/post?edit=:gigId` | `pages/post/PostPage.jsx`, `pages/post/validateGig.js`, `components/ConfirmDialog.jsx`, `domain/categories.js`, `patchJson` and `deleteJson` in `lib/getJson.js`; API: `updateGig` and `deleteGig` in `backend/src/controllers/gig.controller.js`, their two routes in `backend/src/routes/gig.route.js`, `backend/src/Middleware/requestLogger.js` |
 | Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js`, `lib/getJson.js`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
 | Giovanny Raad | My jobs | `05-mine.html` | `/mine`, `/mine?tab=offers` | `pages/mine/MinePage.jsx`, `pages/mine/PostedCard.jsx`, `pages/mine/OfferRow.jsx`, `components/EmptyState.jsx`, `components/ErrorState.jsx`; API: `backend/src/controllers/me.controller.js`, `backend/src/routes/me.route.js`; Revise / Withdraw: `reviseOffer` and `withdrawOffer` in `backend/src/controllers/gig.controller.js` and their two routes in `backend/src/routes/gig.route.js`, the revise form and buttons in `pages/gig/OfferForm.jsx` and `pages/gig/ViewerPanel.jsx`; the poster link on `pages/gig/GigPage.jsx` |
-| Karim Hawa | Job detail | `03-gig.html` | `/gigs/:gigId` | `pages/gig/GigPage.jsx`, `pages/gig/ViewerPanel.jsx`, `pages/gig/OfferList.jsx`, `pages/gig/OfferForm.jsx`, `pages/gig/validateOffer.js` |
-| Karim Hawa | Sign in & register | `06-auth.html` | `/signin`, `/register` | `pages/auth/SignInPage.jsx`, `pages/auth/RegisterPage.jsx`, `pages/auth/AuthCard.jsx`, `auth/*` |
+| Karim Hawa | Job detail | `03-gig.html` | `/gigs/:gigId` | `pages/gig/GigPage.jsx`, `pages/gig/ViewerPanel.jsx`, `pages/gig/OfferList.jsx`, `pages/gig/OfferForm.jsx`, `pages/gig/validateOffer.js`; API: `backend/src/controllers/gig.controller.js` (list, get, create, offer, accept, reject, cancel, deliver, close), `backend/src/routes/gig.route.js`, `backend/src/models/Gig.js`, `backend/src/models/Offer.js`, `backend/src/utils/validateGig.js`, `backend/src/__tests__/gigs.test.js` |
+| Karim Hawa | Sign in & register | `06-auth.html` | `/signin`, `/register` | `pages/auth/SignInPage.jsx`, `pages/auth/RegisterPage.jsx`, `pages/auth/AuthCard.jsx`, `auth/*`; API: `backend/src/controllers/auth.controller.js`, `backend/src/routes/auth.route.js`, `backend/src/models/User.js`, `backend/src/models/RevokedToken.js`, `backend/src/Middleware/verifyToken.js`, `authLimits.js`, `rateLimiter.js`, `requireJson.js`, `backend/src/utils/generateTokenAndSetCookie.js`, `validateUser.js`, `httpError.js`, `backend/src/__tests__/auth.test.js`; the backend set-up: `app.js`, `server.js`, `config/*`, `devMemoryServer.js`, `seed.js`, `routes/health.route.js` |
 | Karim Hawa | Status track (shared component) | `components.html` | `/dev/status-track` (preview) | `components/StatusTrack.jsx`, `domain/gigStatus.js`, `domain/offers.js`, `components/Badge.jsx`, `components/Button.jsx`, `components/TextField.jsx`, `layout/*` |
 
 Shared by everyone: `App.jsx` (routes), `gigs/seed.js` (the 45 demo jobs, written by Giovanny; now used
 by the frontend tests), `components/buttonStyles.js`.
 
-## Entities
+## Data model (MongoDB, through Mongoose)
 
-| Entity | Fields |
-|---|---|
-| **User** | `id` (= email), `name`, `initials`, `email` (`@lau.edu`), `skills` ("what you do"), `password` |
-| **Job** (gig) | `id`, `title`, `category` (Design · Web · Video · Writing · Tutoring), `description`, `budget` (USD), `wantedBy` (date), `postedAt` (date), `poster` (`{ name, email }`), `status` (open → assigned → delivered → closed, or cancelled), `offers[]` |
-| **Offer** | `id`, `freelancer` (`{ name, email }`), `amount` (USD), `days`, `message`, `status` (pending · accepted · rejected · auto_rejected) |
+Four collections in one MongoDB Atlas database. Models are in `backend/src/models/`.
 
-A job holds its offers; poster and freelancer point to users by email, so a job links to its poster's
-other jobs (`/browse?poster=…`) and an offer links back to its job.
+| Collection | Fields | Constraints |
+|---|---|---|
+| **users** (`User`) | `email`, `name`, `skills` ("what you do"), `hashedPassword`, `lastLoginAt`, `createdAt`, `updatedAt` | `email` unique, lowercase, must be `@lau.edu`; `hashedPassword` is a bcrypt hash and never leaves the server (`select: false`, removed from every JSON answer) |
+| **gigs** (`Gig`, a job) | `title`, `category`, `description`, `budget` (USD), `wantedBy` (`"YYYY-MM-DD"`), `poster` → **User**, `status`, `revision`, `createdAt`, `updatedAt` | `status`: `open → assigned → delivered → closed`, or `cancelled` (only from open); `poster` indexed; `revision` is bumped by every write that needs the job open, so racing writes conflict |
+| **offers** (`Offer`) | `gig` → **Gig**, `freelancer` → **User**, `amount` (USD), `days`, `message`, `status`, `createdAt`, `updatedAt` | `status`: `pending`, `accepted`, `rejected`, `auto_rejected`; unique (`gig`, `freelancer`): one offer per person per job; partial unique index on `gig` where `status = accepted`: at most one accepted offer per job |
+| **revokedtokens** (`RevokedToken`) | `jti`, `expiresAt` | a signed-out token's id; MongoDB deletes it when the token would have expired anyway (TTL index) |
+
+**Relationships.** A user posts many gigs (`Gig.poster`). A gig has many offers, and each offer
+belongs to one gig and one freelancer (`Offer.gig`, `Offer.freelancer`). Offers are their own
+collection, not an array inside the gig, so accepting one is a real multi-document change, and it
+runs in one transaction. The API joins them with `populate` (poster and freelancer names, the job
+behind each of your offers).
+
+**What the API sends.** Not the documents as stored: each job comes as
+`{ id, title, category, description, budget, wantedBy, postedAt, poster: { name, email }, status, offerCount, offers }`,
+where `offers` holds every offer for the poster and only your own for anyone else.
+
+**Demo data.** `backend/src/demoBoard.js` holds the Phase 1 board: 45 jobs from 13 people, with dates
+written as days from today. `backend/src/seed.js` inserts it, with the 13 accounts (password
+`password123`), when `SEED_DEMO=true` and the database has no users yet. `npm run dev:memory` does
+this on its own.
 
 ## Run it
 
@@ -65,6 +82,25 @@ npm run dev                # open http://localhost:5173 — Vite sends /api to t
 ```
 
 `npm run build` makes the production build in `frontend/dist/`; `npm test` runs the tests.
+
+**With your own MongoDB (Atlas):** in `backend/`, copy `.env.template` to `.env`, fill it in, then
+`npm run dev`. The variables (never commit the values):
+
+| Variable | Needed | What it is for |
+|---|---|---|
+| `MONGO_URI` | yes | The MongoDB connection string. The server refuses to start without it. |
+| `JWT_SECRET` | yes | The key that signs session tokens. A long random string; changing it signs everyone out. |
+| `PORT` | no | Port to listen on (5000 by default; Render sets its own). |
+| `MODE` | no | `production` on the deployed API: secure cookies, and CORS allows `FRONTEND_PROD_URL`. |
+| `FRONTEND_DEV_URL`, `FRONTEND_PROD_URL` | no | The front end's address, the only origin CORS lets in (dev / production). |
+| `TRUST_PROXY` | on Render | `1` behind Render's proxy, so rate limits see the visitor's address, not the proxy's. |
+| `CROSS_SITE_COOKIES` | no | `true` only if the front end and API are on different sites. Ours share one through Vercel's `/api` rewrite, so it stays off. |
+| `SEED_DEMO` | no | `true` to insert the demo board when the database is empty (first deploy). |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RATE_LIMIT_REQUESTS`, `RATE_LIMIT_DURATION` | no | An optional site-wide rate limit. Empty turns it off. |
+
+The front end needs no variables. In development `vite.config.js` sends `/api` to
+`http://localhost:5000` (set `API_URL` to point it elsewhere); in production `frontend/vercel.json`
+forwards `/api` to the Render API, so the page and the API share one origin and the session cookie works.
 
 ## Screenshots
 
@@ -142,28 +178,38 @@ Every response is `{ success, … }`; errors are `{ success: false, code, messag
 stable `code` the frontend switches on (`email_taken`, `wrong_login`, `signed_out`…).
 Controllers `fail(status, code, message)` and the error handler in `app.js` answers.
 
-| Route | | |
-|---|---|---|
-| `POST /api/auth/signup` | `{ name, email, skills, password }` | 201 + cookie |
-| `POST /api/auth/login` | `{ email, password }` | 200 + cookie |
-| `POST /api/auth/logout` | | clears cookie, revokes the token |
-| `GET /api/auth/me` | | `{ user }` or `{ user: null }` |
-| `GET /api/auth/check-auth` | behind `verifyToken` | `{ user }` or 401 |
-| `GET /api/health`, `/api/health/db` | | liveness, database state |
-| `GET /api/gigs` | `?status=open&category=Design` | `{ gigs }` cards with `offerCount` |
-| `POST /api/gigs` | `{ title, category, description, budget, wantedBy }` | 201 `{ gig }` |
-| `GET /api/gigs/:id` | | `{ gig }` — poster sees every offer, others only their own |
-| `PATCH /api/gigs/:id` | poster, open job · `{ title, category, description, budget, wantedBy }` | `{ gig }` |
-| `DELETE /api/gigs/:id` | poster, open job | `{ id }` — its offers are deleted too |
-| `POST /api/gigs/:id/offers` | `{ amount, days, message }` | 201 `{ gig }` |
-| `PATCH /api/gigs/:id/offers/:offerId` | its freelancer, pending offer · `{ amount, days, message }` | `{ gig }` — revise the offer |
-| `DELETE /api/gigs/:id/offers/:offerId` | its freelancer, pending offer | `{ gig }` — withdraw it; you may offer again |
-| `POST /api/gigs/:id/offers/:offerId/accept` | poster | `{ gig }` — one transaction |
-| `POST /api/gigs/:id/offers/:offerId/reject` | poster | `{ gig }` |
-| `POST /api/gigs/:id/cancel` · `/deliver` · `/close` | poster · accepted freelancer · poster | `{ gig }` |
-| `GET /api/board` | `?q&cat&min&within&poster&page` | `{ gigs, total, page, pages, without }` — Find work |
-| `GET /api/me/gigs` | token | `{ gigs }` — My jobs, Posted tab |
-| `GET /api/me/offers` | token | `{ offers }` — My jobs, My offers tab |
+**Every endpoint.** Token = the `authToken` session cookie that sign-in and sign-up set (HttpOnly,
+7 days). "yes" routes answer **401** `signed_out` without a valid one. Bodies are JSON.
+
+| Method and path | Token | Request | Success | Errors |
+|---|---|---|---|---|
+| `POST /api/auth/signup` | no | `{ name, email, skills, password }` | **201** `{ user }` + cookie | 400 `bad_name` · `bad_email` · `bad_skills` · `weak_password` · `bad_password`; 409 `email_taken`; 429 |
+| `POST /api/auth/login` | no | `{ email, password }` | **200** `{ user }` + cookie | 401 `wrong_login`; 429 |
+| `POST /api/auth/logout` | optional | — | **200**, cookie cleared, token revoked | — |
+| `GET /api/auth/me` | optional | — | **200** `{ user }`, or `{ user: null }` signed out | — |
+| `GET /api/auth/check-auth` | yes | — | **200** `{ user }` | 401 |
+| `GET /api/health` · `/api/health/db` | no | — | **200** liveness · database state | 503 database down |
+| `GET /api/board` | optional | query `q, cat, min, within, poster, page` | **200** `{ gigs, total, page, pages, without }` | — (nonsense values are ignored) |
+| `GET /api/me/gigs` | yes | — | **200** `{ gigs }`: jobs you posted | 401 |
+| `GET /api/me/offers` | yes | — | **200** `{ offers: [{ gig, offer }] }` | 401 |
+| `GET /api/gigs` | no | query `status, category` | **200** `{ gigs }`: newest 50, with `offerCount` | — |
+| `GET /api/gigs/:id` | optional | — | **200** `{ gig }`: the poster sees every offer, others only their own | 404 `not_found` |
+| `POST /api/gigs` | yes | `{ title, category, description, budget, wantedBy }` | **201** `{ gig }` | 400 `bad_title` · `bad_category` · `bad_description` · `bad_budget` · `bad_date`; 401 |
+| `PATCH /api/gigs/:id` | yes, poster | same as create | **200** `{ gig }` | 400; 401; 403 `not_poster`; 404; 409 `not_open` |
+| `DELETE /api/gigs/:id` | yes, poster | — | **200** `{ id }`; its offers are deleted too | 401; 403 `not_poster`; 404; 409 `not_open` |
+| `POST /api/gigs/:id/offers` | yes, not the poster | `{ amount, days, message }` | **201** `{ gig }` | 400 `bad_amount` · `bad_days` · `bad_message`; 401; 403 `own_job`; 404; 409 `not_open` · `already_offered` |
+| `PATCH /api/gigs/:id/offers/:offerId` | yes, the offer's freelancer | `{ amount, days, message }` | **200** `{ gig }` | 400; 401; 403 `not_yours`; 404; 409 `offer_gone` |
+| `DELETE /api/gigs/:id/offers/:offerId` | yes, the offer's freelancer | — | **200** `{ gig }` without the offer | 401; 403 `not_yours`; 404; 409 `offer_gone` |
+| `POST /api/gigs/:id/offers/:offerId/accept` | yes, poster | — | **200** `{ gig }`: one transaction, every other pending offer auto-rejected | 401; 403 `not_poster`; 404; 409 `not_open` · `offer_gone` |
+| `POST /api/gigs/:id/offers/:offerId/reject` | yes, poster | — | **200** `{ gig }` | 401; 403 `not_poster`; 404; 409 `not_open` · `offer_gone` |
+| `POST /api/gigs/:id/cancel` | yes, poster | — | **200** `{ gig }`; pending offers auto-rejected | 401; 403 `not_poster`; 404; 409 `not_open` |
+| `POST /api/gigs/:id/deliver` | yes, accepted freelancer | — | **200** `{ gig }` | 401; 403 `not_yours`; 404; 409 `not_assigned` |
+| `POST /api/gigs/:id/close` | yes, poster | — | **200** `{ gig }` | 401; 403 `not_poster`; 404; 409 `not_delivered` |
+
+**On every route:** a write that is not JSON gets **415** `bad_type`; a body that is not valid JSON
+**400** `bad_json`; a body over 100 kB **413** `too_big`; too many requests **429** `rate_limited`; an
+unknown `/api/…` path **404** `not_found`; anything unexpected **500** `server_error` with a plain
+message. **401** means we don't know who you are; **403** means we do, and you are not allowed.
 
 Every gig write answers with the whole job as that viewer may now see it, the same shape as
 `GET /api/gigs/:id`: the job page (`pages/gig/GigPage.jsx`) loads the job with that GET, sends each
@@ -334,3 +380,22 @@ typing.
 **React thought we were signed in after the session ended (Emma).** The page cannot read the HttpOnly
 cookie, so its `user` and the real session can disagree, e.g. after signing out in another tab. The
 form then got a 401. On a 401 it now calls `signOut()`, and `RequireAuth` sends the user to sign in.
+
+**The in-memory database is a 781 MB download (Giovanny).** The first `npm run dev:memory` downloads
+MongoDB itself, and at about 60 KB/s that was over three hours, with Docker not running as a fallback.
+The parts that need no database (routes mounted, 401 without a token, the seed's counts) were checked
+first, and the queries once the download finished. It is cached after the first time.
+
+**Moving Find work's filters to the server broke the empty state (Giovanny).** In Phase 1, NoMatches
+re-ran `filterGigs` in the browser to count what dropping each filter would bring back. With paging on
+the server the browser only has 10 jobs, so `GET /api/board` now sends those counts itself (`without`)
+when nothing matches, and `filterGigs.js` was deleted.
+
+**An effect crashed with "destroy is not a function" (Giovanny).** `useEffect(() => window.scrollTo(0, 0))`
+returns what `scrollTo` returns, and in Chrome that is a promise; React then tried to call it as the
+clean-up. Braces around the body (`() => { window.scrollTo(0, 0) }`) return nothing.
+
+**Revise led nowhere (Giovanny).** My offers had a Revise button from the design, but no route could
+change an offer, so offers were not full CRUD either. `PATCH` and `DELETE /api/gigs/:id/offers/:offerId`
+now revise or withdraw a pending offer, checked against the offer's freelancer on the server, and the
+job page has the buttons.
