@@ -7,7 +7,7 @@ import StatusTrack from '../../components/StatusTrack'
 import { buttonClass } from '../../components/buttonStyles'
 import { acceptsOffers } from '../../domain/gigStatus'
 import { isPoster, offerCount } from '../../domain/offers'
-import { getJson, postJson } from '../../lib/getJson'
+import { deleteJson, getJson, patchJson, postJson } from '../../lib/getJson'
 import { longDate, money, shortDate } from '../../lib/format'
 import OfferList from './OfferList'
 import ViewerPanel from './ViewerPanel'
@@ -64,11 +64,11 @@ function GigView({ gigId }) {
   // One action on this job. The server answers with the whole job, which replaces the one on screen.
   // If it refuses (someone else got there first, the job moved on), nothing changed there; the job is
   // asked for again so the screen shows where it actually is now.
-  async function send(action, body, said) {
+  async function send(action, body, said, request = postJson) {
     setBusy(true)
     setFailure(null)
     try {
-      const data = await postJson(`${path}${action}`, body)
+      const data = await request(`${path}${action}`, body)
       show(data.gig)
       setAnnouncement(said)
     } catch (err) {
@@ -89,6 +89,15 @@ function GigView({ gigId }) {
     cancel: () => send('/cancel', {}, 'Job cancelled.'),
     close: () => send('/close', {}, 'Job closed.'),
     deliver: () => send('/deliver', {}, 'Marked as delivered.'),
+    // Your own pending offer. Revise goes through the offer form (it shows its own errors, so it throws);
+    // withdraw is one DELETE, and the job comes back without your offer, so you could offer again.
+    revise: async (offer, fields) => {
+      const data = await patchJson(`${path}/offers/${encodeURIComponent(offer.id)}`, fields)
+      show(data.gig)
+      setAnnouncement('Your offer was updated.')
+    },
+    withdraw: (offer) =>
+      send(`/offers/${encodeURIComponent(offer.id)}`, undefined, 'Your offer was withdrawn.', (url) => deleteJson(url)),
   }
   const accept = (offer) =>
     send(
@@ -116,7 +125,18 @@ function GigView({ gigId }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <Badge status={gig.status} />
             <span className="text-xs text-muted">
-              Posted {shortDate(gig.postedAt)} by {poster ? 'you' : gig.poster.name}
+              Posted {shortDate(gig.postedAt)} by{' '}
+              {poster ? (
+                'you'
+              ) : (
+                // From the job to the person who posted it, and on to their other jobs on Find work.
+                <Link
+                  to={`/browse?${new URLSearchParams({ poster: gig.poster.email })}`}
+                  className="font-bold hover:text-ink hover:underline"
+                >
+                  {gig.poster.name}
+                </Link>
+              )}
             </span>
           </div>
           <h1 className="mt-3 break-words font-display text-4xl font-bold tracking-[-0.02em] text-ink">{gig.title}</h1>

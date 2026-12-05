@@ -128,26 +128,50 @@ function yourOfferLine(gig, mine) {
 }
 
 /** Signed in, not the poster: offer, or follow the offer already made. */
-function FreelancerPanel({ gig, user, busy, onOffer, onDeliver }) {
+function FreelancerPanel({ gig, user, busy, onOffer, onDeliver, onRevise, onWithdraw }) {
   const [writing, setWriting] = useState(false)
+  const [revising, setRevising] = useState(false)
   const mine = offerBy(gig, user)
 
   if (mine) {
     const [lead, rest] = yourOfferLine(gig, mine)
     const canDeliver = mine.status === OFFER_STATUS.ACCEPTED && gig.status === GIG_STATUS.ASSIGNED
+    // A pending offer on an open job is still yours to change: revise it, or take it back.
+    const canChange = mine.status === OFFER_STATUS.PENDING && acceptsOffers(gig)
     return (
       <>
         <Bar
           actions={
-            canDeliver && (
+            (canDeliver && (
               <Button variant="commit" className={SMALL} disabled={busy} onClick={onDeliver}>
                 {busy ? 'Saving…' : 'Mark as delivered'}
               </Button>
-            )
+            )) ||
+            (canChange && !revising && (
+              <>
+                <Button variant="secondary" className={SMALL} disabled={busy} onClick={() => setRevising(true)}>
+                  Revise offer
+                </Button>
+                <Button variant="quiet" className={SMALL} disabled={busy} onClick={() => onWithdraw(mine)}>
+                  {busy ? 'Withdrawing…' : 'Withdraw'}
+                </Button>
+              </>
+            ))
           }
         >
           <strong className="font-bold">{lead}</strong> <span className="text-muted">{rest}</span>
         </Bar>
+        {canChange && revising && (
+          <OfferForm
+            budget={gig.budget}
+            revising={mine}
+            onSubmit={async (fields) => {
+              await onRevise(mine, fields)
+              setRevising(false)
+            }}
+            onCancel={() => setRevising(false)}
+          />
+        )}
         <ul className="mt-3">
           <OfferRow
             offer={mine}
@@ -214,5 +238,15 @@ function SignedOutPanel({ gig }) {
 export default function ViewerPanel({ gig, user, busy, actions }) {
   if (!user) return <SignedOutPanel gig={gig} />
   if (isPoster(gig, user)) return <PosterPanel gig={gig} busy={busy} onCancel={actions.cancel} onClose={actions.close} />
-  return <FreelancerPanel gig={gig} user={user} busy={busy} onOffer={actions.offer} onDeliver={actions.deliver} />
+  return (
+    <FreelancerPanel
+      gig={gig}
+      user={user}
+      busy={busy}
+      onOffer={actions.offer}
+      onDeliver={actions.deliver}
+      onRevise={actions.revise}
+      onWithdraw={actions.withdraw}
+    />
+  )
 }

@@ -3,9 +3,16 @@ import Button from '../../components/Button'
 import TextField from '../../components/TextField'
 import { NOTE_MAX, validateOffer } from './validateOffer'
 
-/** The offer form. onSubmit({ amount, days, message }) may throw a RuleError; its message is shown. */
-export default function OfferForm({ budget, onSubmit, onCancel }) {
-  const [fields, setFields] = useState({ amount: String(budget), days: '', message: '' })
+/**
+ * The offer form. onSubmit({ amount, days, message }) may throw a RuleError; its message is shown.
+ * Given `revising` (your pending offer), it starts filled in with it and saves changes instead.
+ */
+export default function OfferForm({ budget, revising = null, onSubmit, onCancel }) {
+  const [fields, setFields] = useState(
+    revising
+      ? { amount: String(revising.amount), days: String(revising.days), message: revising.message }
+      : { amount: String(budget), days: '', message: '' },
+  )
   const [errors, setErrors] = useState({})
   const [failure, setFailure] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -38,9 +45,13 @@ export default function OfferForm({ budget, onSubmit, onCancel }) {
       className="mt-3 rounded-card border border-line bg-paper p-5"
     >
       <h2 id="offer-heading" className="font-display text-lg font-bold tracking-tight text-ink">
-        Your offer
+        {revising ? 'Revise your offer' : 'Your offer'}
       </h2>
-      <p className="mt-1 text-xs text-muted">Only the poster will see it. You can make one offer per job.</p>
+      <p className="mt-1 text-xs text-muted">
+        {revising
+          ? 'You can change it until the poster chooses.'
+          : 'Only the poster will see it. You can make one offer per job.'}
+      </p>
 
       {failure && (
         <p role="alert" className="mt-4 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">
@@ -83,7 +94,7 @@ export default function OfferForm({ budget, onSubmit, onCancel }) {
           Not now
         </Button>
         <Button type="submit" variant="propose" disabled={busy}>
-          {busy ? 'Sending…' : 'Send offer'}
+          {revising ? (busy ? 'Saving…' : 'Save changes') : busy ? 'Sending…' : 'Send offer'}
         </Button>
       </div>
     </form>

@@ -29,8 +29,8 @@ backend/    Node + Express 5 + MongoDB (Mongoose) — JWT cookie auth
 |---|---|---|---|---|
 | Emma Chakkour | Home | `01-home.html` | `/` | `pages/home/HomePage.jsx`, `pages/home/RuleCard.jsx` |
 | Emma Chakkour | Post a job (and edit, delete) | `04-post.html` | `/post`, `/post?edit=:gigId` | `pages/post/PostPage.jsx`, `pages/post/validateGig.js`, `components/ConfirmDialog.jsx`, `domain/categories.js`, `patchJson` and `deleteJson` in `lib/getJson.js`; API: `updateGig` and `deleteGig` in `backend/src/controllers/gig.controller.js`, their two routes in `backend/src/routes/gig.route.js`, `backend/src/Middleware/requestLogger.js` |
-| Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/filterGigs.js`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js`, `lib/getJson.js`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
-| Giovanny Raad | My jobs | `05-mine.html` | `/mine`, `/mine?tab=offers` | `pages/mine/MinePage.jsx`, `pages/mine/PostedCard.jsx`, `pages/mine/OfferRow.jsx`, `components/EmptyState.jsx`, `components/ErrorState.jsx`; API: `backend/src/controllers/me.controller.js`, `backend/src/routes/me.route.js` |
+| Giovanny Raad | Find work | `02-browse.html` | `/browse` | `pages/browse/BrowsePage.jsx`, `pages/browse/FilterBar.jsx`, `pages/browse/NoMatches.jsx`, `pages/browse/Pagination.jsx`, `components/GigRow.jsx`, `lib/format.js`, `lib/getJson.js`; API: `backend/src/controllers/board.controller.js`, `backend/src/routes/board.route.js`, `backend/src/demoBoard.js` |
+| Giovanny Raad | My jobs | `05-mine.html` | `/mine`, `/mine?tab=offers` | `pages/mine/MinePage.jsx`, `pages/mine/PostedCard.jsx`, `pages/mine/OfferRow.jsx`, `components/EmptyState.jsx`, `components/ErrorState.jsx`; API: `backend/src/controllers/me.controller.js`, `backend/src/routes/me.route.js`; Revise / Withdraw: `reviseOffer` and `withdrawOffer` in `backend/src/controllers/gig.controller.js` and their two routes in `backend/src/routes/gig.route.js`, the revise form and buttons in `pages/gig/OfferForm.jsx` and `pages/gig/ViewerPanel.jsx`; the poster link on `pages/gig/GigPage.jsx` |
 | Karim Hawa | Job detail | `03-gig.html` | `/gigs/:gigId` | `pages/gig/GigPage.jsx`, `pages/gig/ViewerPanel.jsx`, `pages/gig/OfferList.jsx`, `pages/gig/OfferForm.jsx`, `pages/gig/validateOffer.js` |
 | Karim Hawa | Sign in & register | `06-auth.html` | `/signin`, `/register` | `pages/auth/SignInPage.jsx`, `pages/auth/RegisterPage.jsx`, `pages/auth/AuthCard.jsx`, `auth/*` |
 | Karim Hawa | Status track (shared component) | `components.html` | `/dev/status-track` (preview) | `components/StatusTrack.jsx`, `domain/gigStatus.js`, `domain/offers.js`, `components/Badge.jsx`, `components/Button.jsx`, `components/TextField.jsx`, `layout/*` |
@@ -156,6 +156,8 @@ Controllers `fail(status, code, message)` and the error handler in `app.js` answ
 | `PATCH /api/gigs/:id` | poster, open job · `{ title, category, description, budget, wantedBy }` | `{ gig }` |
 | `DELETE /api/gigs/:id` | poster, open job | `{ id }` — its offers are deleted too |
 | `POST /api/gigs/:id/offers` | `{ amount, days, message }` | 201 `{ gig }` |
+| `PATCH /api/gigs/:id/offers/:offerId` | its freelancer, pending offer · `{ amount, days, message }` | `{ gig }` — revise the offer |
+| `DELETE /api/gigs/:id/offers/:offerId` | its freelancer, pending offer | `{ gig }` — withdraw it; you may offer again |
 | `POST /api/gigs/:id/offers/:offerId/accept` | poster | `{ gig }` — one transaction |
 | `POST /api/gigs/:id/offers/:offerId/reject` | poster | `{ gig }` |
 | `POST /api/gigs/:id/cancel` · `/deliver` · `/close` | poster · accepted freelancer · poster | `{ gig }` |
@@ -173,6 +175,19 @@ got there first), it shows the reason, says nothing changed, and loads the job a
 `controllers/board.controller.js`, `controllers/me.controller.js`, `routes/board.route.js`,
 `routes/me.route.js`, and the demo board in `demoBoard.js`. All three are reads; changing a job
 happens on the job page's routes above.
+
+**Revising or withdrawing an offer** (My offers → Revise → the job page). `reviseOffer` and
+`withdrawOffer` in `controllers/gig.controller.js` load the offer from the database and compare its
+freelancer with the user in the token; the page never sends who it is.
+
+| Route | Token | Answers |
+|---|---|---|
+| `PATCH /api/gigs/:id/offers/:offerId` `{ amount, days, message }` | yes | **200** `{ gig }` · **400** bad field (`bad_amount`, `bad_days`, `bad_message`) · **401** signed out · **403** `not_yours` (not your offer) · **404** no such job or offer · **409** `offer_gone` (no longer pending, or the job is not open) |
+| `DELETE /api/gigs/:id/offers/:offerId` | yes | **200** `{ gig }` without your offer · **401** · **403** `not_yours` · **404** · **409** `offer_gone` |
+
+The revise checks `status: pending` again in the update itself, so an accept that lands first makes
+it match nothing and answer 409 instead of changing an accepted price. On the job page, a pending
+offer on an open job shows **Revise offer** (the offer form, filled in) and **Withdraw**.
 
 The Find work and My jobs pages call these routes with `frontend/src/lib/getJson.js` (same origin,
 the session cookie goes along). Their loading, error and empty states come from the real requests;
