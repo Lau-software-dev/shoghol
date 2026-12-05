@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../../auth/AuthContext'
 import EmptyState from '../../components/EmptyState'
 import ErrorState from '../../components/ErrorState'
 import { GigRowSkeleton } from '../../components/GigRow'
@@ -16,9 +17,9 @@ const SMALL = 'px-3 py-1.5 text-xs'
 // session cookie: the page never sends a user id. They load together, so switching tabs is instant.
 export default function MinePage() {
   const [searchParams] = useSearchParams()
-  const location = useLocation()
+  const { signOut } = useAuth()
   const [attempt, setAttempt] = useState(0) // Try again bumps it, which asks again
-  // The last answer, tagged with the attempt it answers: { attempt, posted, offered } or { attempt, failure, status }.
+  // The last answer, tagged with the attempt it answers: { attempt, posted, offered } or { attempt, failure }.
   const [result, setResult] = useState(null)
 
   useEffect(() => {
@@ -27,14 +28,16 @@ export default function MinePage() {
       .then(([mine, offers]) => setResult({ attempt, posted: mine.gigs, offered: offers.offers }))
       .catch((err) => {
         if (err.name === 'AbortError') return
-        // 401: no session, or it expired. Not a server failure, so it gets its own panel, not Try again.
-        setResult({ attempt, failure: err.message, status: err.status === 401 ? 'signed_out' : 'error' })
+        // 401: the session ended (expired, or signed out in another tab) while the page still thought we
+        // were signed in. Signing out here clears that; RequireAuth then sends us to sign in, and back.
+        if (err.status === 401) return signOut()
+        setResult({ attempt, failure: err.message })
       })
     return () => ctl.abort()
-  }, [attempt])
+  }, [attempt, signOut])
 
-  // 'loading' | 'error' | 'signed_out' | 'ready'
-  const status = result?.attempt !== attempt ? 'loading' : (result.status ?? 'ready')
+  // 'loading' | 'error' | 'ready'
+  const status = result?.attempt !== attempt ? 'loading' : result.failure ? 'error' : 'ready'
   const failure = result?.failure
   const tab = searchParams.get('tab') === 'offers' ? 'offers' : 'posted'
   const ready = status === 'ready'
@@ -56,13 +59,6 @@ export default function MinePage() {
         {status === 'loading' && <Loading tab={tab} />}
         {status === 'error' && (
           <ErrorState title="My jobs would not load" message={failure} onRetry={() => setAttempt((n) => n + 1)} />
-        )}
-        {status === 'signed_out' && (
-          <EmptyState title="Sign in again to see your jobs" text="Your session has ended. Sign in, and you will come back here.">
-            <Link to="/signin" state={{ from: location.pathname + location.search }} className={buttonClass('propose', SMALL)}>
-              Sign in
-            </Link>
-          </EmptyState>
         )}
         {ready && shown.length === 0 && <Empty tab={tab} />}
         {ready && shown.length > 0 && tab === 'posted' && (

@@ -239,7 +239,8 @@ offer on an open job shows **Revise offer** (the offer form, filled in) and **Wi
 
 The Find work and My jobs pages call these routes with `frontend/src/lib/getJson.js` (same origin,
 the session cookie goes along). Their loading, error and empty states come from the real requests;
-a 401 on My jobs shows "Sign in again" instead of an error. In development Vite proxies `/api` to
+a 401 on My jobs (the session expired, or ended in another tab) calls `signOut()`, so `RequireAuth`
+sends the user to sign in and back to the same tab. In development Vite proxies `/api` to
 `http://localhost:5000` (set `API_URL` to point it elsewhere).
 
 **`GET /api/board`** — the Find work board, one page at a time. No token needed; with one, each
