@@ -18,31 +18,34 @@ const SMALL = 'px-3 py-1.5 text-xs'
 export default function MinePage() {
   const [searchParams] = useSearchParams()
   const { signOut } = useAuth()
+  const [status, setStatus] = useState('loading') // 'loading', 'ready' or 'error'
+  const [posted, setPosted] = useState([])
+  const [offered, setOffered] = useState([])
+  const [failure, setFailure] = useState('')
   const [attempt, setAttempt] = useState(0) // Try again bumps it, which asks again
-  // The last answer, tagged with the attempt it answers: { attempt, posted, offered } or { attempt, failure }.
-  const [result, setResult] = useState(null)
 
   useEffect(() => {
-    const ctl = new AbortController()
-    Promise.all([getJson('/me/gigs', { signal: ctl.signal }), getJson('/me/offers', { signal: ctl.signal })])
-      .then(([mine, offers]) => setResult({ attempt, posted: mine.gigs, offered: offers.offers }))
-      .catch((err) => {
-        if (err.name === 'AbortError') return
-        // 401: the session ended (expired, or signed out in another tab) while the page still thought we
-        // were signed in. Signing out here clears that; RequireAuth then sends us to sign in, and back.
-        if (err.status === 401) return signOut()
-        setResult({ attempt, failure: err.message })
+    Promise.all([getJson('/me/gigs'), getJson('/me/offers')])
+      .then(([mine, offers]) => {
+        setPosted(mine.gigs)
+        setOffered(offers.offers)
+        setStatus('ready')
       })
-    return () => ctl.abort()
+      .catch((err) => {
+        // 401: the session ended. Signing out here makes RequireAuth send us to sign in, and back.
+        if (err.status === 401) return signOut()
+        setFailure(err.message)
+        setStatus('error')
+      })
   }, [attempt, signOut])
 
-  // 'loading' | 'error' | 'ready'
-  const status = result?.attempt !== attempt ? 'loading' : result.failure ? 'error' : 'ready'
-  const failure = result?.failure
-  const tab = searchParams.get('tab') === 'offers' ? 'offers' : 'posted'
+  function retry() {
+    setStatus('loading')
+    setAttempt((n) => n + 1)
+  }
+
   const ready = status === 'ready'
-  const posted = ready ? result.posted : []
-  const offered = ready ? result.offered : []
+  const tab = searchParams.get('tab') === 'offers' ? 'offers' : 'posted'
   const shown = tab === 'posted' ? posted : offered
 
   return (
@@ -58,7 +61,7 @@ export default function MinePage() {
         {/* The data states, from the real requests: waiting, failed, signed out, empty, or the jobs. */}
         {status === 'loading' && <Loading tab={tab} />}
         {status === 'error' && (
-          <ErrorState title="My jobs would not load" message={failure} onRetry={() => setAttempt((n) => n + 1)} />
+          <ErrorState title="My jobs would not load" message={failure} onRetry={retry} />
         )}
         {ready && shown.length === 0 && <Empty tab={tab} />}
         {ready && shown.length > 0 && tab === 'posted' && (

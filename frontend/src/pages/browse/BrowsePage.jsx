@@ -16,32 +16,33 @@ const LINK = 'font-bold text-brand-700 underline decoration-accent-400 decoratio
 export default function BrowsePage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
+  const [status, setStatus] = useState('loading') // 'loading', 'ready' or 'error'
+  const [board, setBoard] = useState(null) // the last answer: { gigs, total, page, pages, without }
+  const [failure, setFailure] = useState('')
   const [attempt, setAttempt] = useState(0) // Try again bumps it, which asks again
-  // The last answer, tagged with the request it answers: { key, board } or { key, failure }.
-  const [result, setResult] = useState(null)
 
   const filters = Object.fromEntries(searchParams)
   const query = searchParams.toString()
-  const key = `${query}#${attempt}`
 
   useEffect(() => {
     // A newer query (the next letter typed) cancels this one, so an old answer never lands last.
     const ctl = new AbortController()
+    setStatus('loading')
     getJson(`/board?${query}`, { signal: ctl.signal })
-      .then((board) => setResult({ key: `${query}#${attempt}`, board }))
+      .then((data) => {
+        setBoard(data)
+        setStatus('ready')
+      })
       .catch((err) => {
-        if (err.name !== 'AbortError') setResult({ key: `${query}#${attempt}`, failure: err.message })
+        if (ctl.signal.aborted) return // we cancelled it ourselves
+        setFailure(err.message)
+        setStatus('error')
       })
     return () => ctl.abort()
   }, [query, attempt])
 
-  // Loading until the answer for *this* query arrives; then the jobs, or what went wrong.
-  const status = result?.key !== key ? 'loading' : result.failure ? 'error' : 'ready'
-  const board = status === 'ready' ? result.board : null
-  const failure = result?.failure
-
-  // The server keeps ?page= between 1 and the last page; show the page it actually answered.
-  const page = board?.page ?? 1
+  const ready = status === 'ready'
+  const page = board?.page ?? 1 // the page the server actually answered
 
   // A new page starts at the top, not where the last one was scrolled to.
   // Braces matter: an effect may only return a clean-up function, and scrollTo returns a promise in Chrome.
@@ -73,7 +74,6 @@ export default function BrowsePage() {
   // Arrives from a "posted by" link (My jobs); the filter bar has no control for it, so say it here.
   const posterName = filters.poster && board?.gigs.find((g) => g.poster.email === filters.poster)?.poster.name
 
-  const ready = Boolean(board)
   return (
     <section>
       <h1 className="font-display text-4xl font-bold tracking-[-0.02em] text-ink">Find work</h1>
