@@ -30,7 +30,11 @@ export function daysUntil(iso) {
   return Math.round((localDate(iso) - today) / 86_400_000)
 }
 
-export const inDays =(days) => (days === 1 ? 'in 1 day' : `in ${days} days`)
+export function inDays(days) {
+  if (days === 0) return 'today'
+  if (days < 0) return days === -1 ? 'yesterday' : `${-days} days ago`
+  return days === 1 ? 'in 1 day' : `in ${days} days`
+}
 
 const WORDS = ['No one', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
 
