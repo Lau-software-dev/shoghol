@@ -28,7 +28,7 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 async function toFilter({ q, cat, min, within, poster }) {
   const filter = { status: { $in: ON_BOARD } };
 
-  const words = String(q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const words = String(q ?? "").split(/\s+/).filter(Boolean);
   if (words.length) filter.$and = words.map((w) => ({ title: { $regex: escapeRegex(w), $options: "i" } }));
 
   if (typeof cat === "string" && cat) filter.category = cat;
@@ -37,7 +37,7 @@ async function toFilter({ q, cat, min, within, poster }) {
   if (minBudget > 0) filter.budget = { $gte: minBudget };
 
   // Dates are stored as "YYYY-MM-DD", so comparing the strings compares the days.
-  const maxDays = Number(within) || 0;
+  const maxDays = Math.min(Number(within) || 0, 365);
   if (maxDays > 0) filter.wantedBy = { $gte: inDays(0), $lte: inDays(maxDays) };
 
   if (typeof poster === "string" && poster) {
@@ -55,28 +55,18 @@ export async function getBoard(req, res) {
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), pages);
 
-  // Open jobs first (those are the ones you can still offer on), then the soonest deadline.
-  const gigs = await Gig.aggregate([
-    { $match: filter },
-    { $addFields: { rank: { $cond: [{ $eq: ["$status", GIG_STATUS.OPEN] }, 0, 1] } } },
-    { $sort: { rank: 1, wantedBy: 1, _id: 1 } },
-    { $skip: (page - 1) * PER_PAGE },
-    { $limit: PER_PAGE },
-  ]);
-  await Gig.populate(gigs, { path: "poster", select: "name email" });
+  // Open jobs first, then the soonest deadline. Descending status works because the three statuses on the
+  // board sort as open, delivered, assigned.
+  const gigs = await Gig.find(filter)
+    .sort({ status: -1, wantedBy: 1, _id: 1 })
+    .skip((page - 1) * PER_PAGE)
+    .limit(PER_PAGE)
+    .populate("poster", "name email");
 
-  const ids = gigs.map((g) => g._id);
-  const counts = await Offer.aggregate([
-    { $match: { gig: { $in: ids } } },
-    { $group: { _id: "$gig", n: { $sum: 1 } } },
-  ]);
-  const countOf = new Map(counts.map((c) => [String(c._id), c.n]));
-
-  // Signed in? Then each row also says whether you already offered, and what became of it.
-  // Signed out is fine here: the board is public, so a missing or expired token just means no offers.
+  // The offers on these 10 jobs: how many each has, and which one is yours.
+  // The board is public, so a missing or expired token just means none is yours.
+  const offers = await Offer.find({ gig: { $in: gigs.map((g) => g._id) } }, "gig freelancer status");
   const session = await readSession(req);
-  const mine = session ? await Offer.find({ gig: { $in: ids }, freelancer: session.userId }, "gig status") : [];
-  const myOfferOn = new Map(mine.map((o) => [String(o.gig), o.status]));
 
   // Nothing matched: count what dropping each active filter on its own would bring back, so the page
   // can offer the one that helps most ("3 jobs match without the deadline filter").
@@ -90,18 +80,22 @@ export async function getBoard(req, res) {
 
   return res.status(200).json({
     success: true,
-    gigs: gigs.map((g) => ({
-      id: String(g._id),
-      title: g.title,
-      category: g.category,
-      budget: g.budget,
-      wantedBy: g.wantedBy,
-      postedAt: day(g.createdAt),
-      poster: g.poster ? { name: g.poster.name, email: g.poster.email } : { name: "Deleted account", email: "" },
-      status: g.status,
-      offerCount: countOf.get(String(g._id)) ?? 0,
-      myOffer: myOfferOn.get(String(g._id)) ?? null,
-    })),
+    gigs: gigs.map((g) => {
+      const on = offers.filter((o) => String(o.gig) === String(g._id));
+      const mine = on.find((o) => String(o.freelancer) === session?.userId);
+      return {
+        id: String(g._id),
+        title: g.title,
+        category: g.category,
+        budget: g.budget,
+        wantedBy: g.wantedBy,
+        postedAt: day(g.createdAt),
+        poster: g.poster ? { name: g.poster.name, email: g.poster.email } : { name: "Deleted account", email: "" },
+        status: g.status,
+        offerCount: on.length,
+        myOffer: mine?.status ?? null,
+      };
+    }),
     total,
     page,
     pages,

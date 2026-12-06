@@ -251,12 +251,12 @@ row also says what became of your own offer.
 | `q` | every word must appear in the title (`logo club`) | empty |
 | `cat` | one category (`Design`) | empty |
 | `min` | budget at least, in dollars | not a number above 0 |
-| `within` | wanted within this many days from today | not a number above 0 |
+| `within` | wanted within this many days from today (365 at most) | not a number above 0 |
 | `poster` | the poster's email; an unknown email matches nothing | empty |
 | `page` | 1, 2, … — kept between 1 and the last page | not a number |
 
-Only Open, Assigned and Delivered jobs are on the board. Open jobs come first, then the soonest
-deadline. 10 a page.
+Only Open, Delivered and Assigned jobs are on the board, in that order, the soonest deadline first
+within each. 10 a page.
 
 ```json
 { "success": true, "total": 39, "page": 1, "pages": 4, "without": null,
