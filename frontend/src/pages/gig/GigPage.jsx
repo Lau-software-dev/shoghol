@@ -97,7 +97,7 @@ function GigView({ gigId }) {
       setAnnouncement('Your offer was updated.')
     },
     withdraw: (offer) =>
-      send(`/offers/${encodeURIComponent(offer.id)}`, undefined, 'Your offer was withdrawn.', (url) => deleteJson(url)),
+      send(`/offers/${encodeURIComponent(offer.id)}`, undefined, 'Your offer was withdrawn.', deleteJson),
   }
   const accept = (offer) =>
     send(
