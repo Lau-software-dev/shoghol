@@ -209,11 +209,9 @@ function GigForm({ start, gig }) {
               {deleting ? 'Deleting…' : 'Delete job'}
             </Button>
           )}
-          {count > 0 && (
-            <span className="text-xs font-bold text-red-700">
-              {NUMBER_WORDS[count]} {count === 1 ? 'field needs' : 'fields need'} attention
-            </span>
-          )}
+          <span role="status" className="text-xs font-bold text-red-700">
+            {count > 0 && `${NUMBER_WORDS[count]} ${count === 1 ? 'field needs' : 'fields need'} attention`}
+          </span>
         </div>
         {sendError && (
           <p role="alert" className="text-sm font-bold text-red-700">

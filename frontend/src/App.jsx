@@ -8,7 +8,7 @@ import BrowsePage from './pages/browse/BrowsePage'
 import GigPage from './pages/gig/GigPage'
 import HomePage from './pages/home/HomePage'
 import MinePage from './pages/mine/MinePage'
-import Placeholder from './pages/Placeholder'
+import NotFoundPage from './pages/NotFoundPage'
 import StatusTrackPreview from './pages/StatusTrackPreview'
 import PostPage from './pages/post/PostPage'
 
@@ -40,7 +40,7 @@ const router = createBrowserRouter(
       <Route path="signin" element={<SignInPage />} />
       <Route path="register" element={<RegisterPage />} />
       <Route path="dev/status-track" element={<StatusTrackPreview />} />
-      <Route path="*" element={<Placeholder title="Not found" spec="—" owner="—" />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Route>,
   ),
 )
