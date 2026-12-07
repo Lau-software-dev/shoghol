@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
 const NAV = [
@@ -61,9 +61,26 @@ function AccountMenu({ user, onSignOut }) {
   )
 }
 
+const mobileNavClass = ({ isActive }) =>
+  `block rounded px-3 py-2.5 text-sm font-bold ${
+    isActive ? 'bg-ink text-paper' : 'text-muted hover:bg-surface hover:text-ink'
+  }`
+
 export default function SiteHeader() {
   const { user, status, signOut } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  // Close the phone menu whenever the route changes.
+  useEffect(() => setMenuOpen(false), [pathname])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e) => e.key === 'Escape' && setMenuOpen(false)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   async function onSignOut() {
     await signOut()
@@ -99,7 +116,28 @@ export default function SiteHeader() {
               Sign in
             </Link>
           ))}
+        <button
+          type="button"
+          aria-expanded={menuOpen}
+          aria-controls="mobile-nav"
+          aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+          onClick={() => setMenuOpen((o) => !o)}
+          className="inline-flex h-9 w-9 items-center justify-center rounded text-ink hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 md:hidden"
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            {menuOpen ? <path d="M5 5l10 10M15 5L5 15" /> : <path d="M3 6h14M3 10h14M3 14h14" />}
+          </svg>
+        </button>
       </div>
+      {menuOpen && (
+        <nav id="mobile-nav" aria-label="Main" className="border-t border-line px-4 py-2 md:hidden">
+          {NAV.map((item) => (
+            <NavLink key={item.to} to={item.to} className={mobileNavClass} onClick={() => setMenuOpen(false)}>
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+      )}
     </header>
   )
 }
